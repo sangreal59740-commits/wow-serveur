@@ -91,6 +91,7 @@ namespace cmangos_module
     private:
         std::unordered_map<uint64, std::vector<uint64>> lienForce;                   // Tisserand -> alliés liés (Lien de force)
         std::unordered_map<uint64, uint64> toileCaster;                              // cible de Toile protectrice -> Tisserand
+        std::unordered_map<uint64, uint64> acierCible;                               // cible de Fil d'acier -> Tisserand
         std::unordered_map<uint64, uint32> vieSauts;                                 // Tisserand -> sauts restants du Fil de vie
         std::unordered_map<uint64, std::deque<std::pair<uint64, uint32>>> fantomes;  // Passeur -> (allié, sort du fantôme)
         std::unordered_map<uint64, time_t> trepasTime;                               // Tisserand -> dernier Refus du trépas

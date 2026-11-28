@@ -232,6 +232,29 @@ namespace cmangos_module
         return false;
     }
 
+    // Cocon (pas dans les constantes générées) et aura d'armure de Fil d'acier (ancien sort inutilisé, renommé côté client)
+    static const uint32 TW_COCON_ID = 40015;
+    static const uint32 TW_ACIER_A = 16238;
+
+    // Fil d'acier : armure de la cible augmentée de `pct` % tant que dure la Toile protectrice ou le Cocon
+    static void Acier(Player* p, Unit* target, int32 pct)
+    {
+        int32 dur = 0;
+        for (uint32 sid : { TW_TOILE_P[0], TW_COCON_ID })
+            if (SpellAuraHolder* h = target->GetSpellAuraHolder(sid, p->GetObjectGuid()))
+                dur = std::max(dur, h->GetAuraDuration());
+        if (dur <= 0)
+            return;
+        target->RemoveAurasByCasterSpell(TW_ACIER_A, p->GetObjectGuid());
+        p->CastCustomSpell(target, TW_ACIER_A, &pct, nullptr, nullptr, TRIGGERED_OLD_TRIGGERED);
+        if (SpellAuraHolder* h = target->GetSpellAuraHolder(TW_ACIER_A, p->GetObjectGuid()))
+        {
+            h->SetAuraMaxDuration(dur);
+            h->SetAuraDuration(dur);
+            h->UpdateAuraDuration();
+        }
+    }
+
     // pose `n` Fils (ou Fils mortels) sur la cible
     static void Poser(Player* p, Unit* target, uint32 spellId, uint32 n)
     {
@@ -306,6 +329,21 @@ namespace cmangos_module
 
         if (cls == C_TISSERAND)
         {
+            // Mana filé : un sort critique rend 10 % de son coût par rang (une fois par sort, même s'il touche plusieurs cibles)
+            static Spell const* dernierMana = nullptr;
+            if (uint32 r = Rank(p, TT_MANA, TT_MANA_N))
+                if (spell && spell != dernierMana && !spell->m_IsTriggeredSpell && spell->GetPowerCost() && Critique(spell, victim))
+                {
+                    dernierMana = spell;
+                    p->ModifyPower(POWER_MANA, int32(spell->GetPowerCost()) * int32(10 * r) / 100);
+                }
+            // Fil d'acier : Toile protectrice et Cocon augmentent l'armure de la cible de 4 % par rang
+            if (id == TW_TOILE_P[0] || id == TW_COCON_ID)
+                if (uint32 r = Rank(p, TT_ACIER, TT_ACIER_N))
+                {
+                    Acier(p, victim, 4 * int32(r));
+                    acierCible[Raw(victim)] = Raw(p);
+                }
             // Fils sur un allié : Toucher vital (et tous les soins sous Tapisserie de vie)
             bool soin = id == TW_TOUCHER[0] || id == TW_RACCOM[0] || id == TW_NAVETTE[0] || id == TW_GRANDE[0] || id == TW_VIE[0];
             if (id == TW_TOUCHER[0] || (soin && p->HasAura(TW_TAPISSERIE[0])))
@@ -1090,6 +1128,28 @@ namespace cmangos_module
                     }
         if (!victim->IsAlive() || damage >= health || unit == victim)
             return;
+        // Tension (Fils) et Agonie (Fils mortels) : dégâts du Tisserand +2 % par rang contre une cible qui en porte au moins 3
+        if (unit && unit->GetTypeId() == TYPEID_PLAYER && static_cast<Player*>(unit)->getClass() == C_TISSERAND && unit->CanAttack(victim))
+        {
+            Player* pt = static_cast<Player*>(unit);
+            int32 pct = 0;
+            if (uint32 r = Rank(pt, TT_TENSION, TT_TENSION_N))
+                if (Piles(victim, TW_FILS_E[0], pt->GetObjectGuid()) >= 3)
+                    pct += 2 * int32(r);
+            if (uint32 r = Rank(pt, TT_AGONIE, TT_AGONIE_N))
+                if (Piles(victim, TW_MORTEL[0], pt->GetObjectGuid()) >= 3)
+                    pct += 2 * int32(r);
+            int32 bp = int32(damage) * pct / 100;
+            if (bp > 0)
+                pt->CastCustomSpell(victim, TW_MORTEL_X[0], &bp, nullptr, nullptr, TRIGGERED_OLD_TRIGGERED);
+        }
+        // Vigilance : sous Toile protectrice, dégâts subis réduits de 1 % par rang (rendus aussitôt)
+        if (SpellAuraHolder* h = victim->GetSpellAuraHolder(TW_TOILE_P[0]))
+            if (Unit* tu = victim->GetMap()->GetUnit(h->GetCasterGuid()))
+                if (tu->GetTypeId() == TYPEID_PLAYER)
+                    if (uint32 r = Rank(static_cast<Player*>(tu), TT_VIGILANCE, TT_VIGILANCE_N))
+                        if (uint32 rendu = damage * r / 100)
+                            victim->ModifyHealth(int32(rendu));
         // Liens partagés : les dégâts sont répartis entre les membres reliés à 30 m
         if (victim->GetTypeId() == TYPEID_PLAYER && victim->HasAura(TW_PARTAGES[0]))
         {
@@ -1153,6 +1213,17 @@ namespace cmangos_module
                     if (m != victim)
                         pu->CastCustomSpell(m, MA_BONUS_S[0], &bp, nullptr, nullptr, TRIGGERED_OLD_TRIGGERED);
         }
+        // Trame serrée : chaque Fil sur la cible augmente ses soins reçus de 1 % de plus par rang
+        if (SpellAuraHolder* h = victim->GetSpellAuraHolder(TW_FILS[0]))
+            if (Unit* tu = victim->GetMap()->GetUnit(h->GetCasterGuid()))
+                if (tu->GetTypeId() == TYPEID_PLAYER && tu->IsAlive())
+                    if (uint32 r = Rank(static_cast<Player*>(tu), TT_SERREE, TT_SERREE_N))
+                    {
+                        int32 n = int32(h->GetStackAmount());
+                        int32 bp = int32(addHealth) * n * int32(r) / (100 + 2 * n);
+                        if (bp > 0)
+                            tu->CastCustomSpell(victim, TW_BONUS_SOIN[0], &bp, nullptr, nullptr, TRIGGERED_OLD_TRIGGERED);
+                    }
         // Fil conducteur : la cible reçoit 20 % des soins faits sur les autres membres du groupe
         Group* g = pv->GetGroup();
         if (!g)
@@ -1199,6 +1270,24 @@ namespace cmangos_module
                 int32 bp = AuNiveau(p, 80.0f) * int32(100 + 10 * Rank(p, TT_REPARATEUR, TT_REPARATEUR_N)) / 100;
                 p->CastCustomSpell(t, TW_TOILE_HOT[0], &bp, nullptr, nullptr, TRIGGERED_OLD_TRIGGERED);
                 it = toileCaster.erase(it);
+            }
+            // Fil d'acier : l'armure retombe quand la Toile protectrice (brisée) et le Cocon ont disparu
+            for (auto it = acierCible.begin(); it != acierCible.end();)
+            {
+                if (it->second != Raw(p))
+                {
+                    ++it;
+                    continue;
+                }
+                Unit* t = p->GetMap()->GetUnit(ObjectGuid(it->first));
+                if (t && t->IsAlive() && (t->GetSpellAuraHolder(TW_TOILE_P[0], pg) || t->GetSpellAuraHolder(TW_COCON_ID, pg)))
+                {
+                    ++it;
+                    continue;
+                }
+                if (t)
+                    t->RemoveAurasByCasterSpell(TW_ACIER_A, pg);
+                it = acierCible.erase(it);
             }
             return;
         }
@@ -1410,6 +1499,8 @@ namespace cmangos_module
         mortEvitee.erase(g);
         for (auto it = toileCaster.begin(); it != toileCaster.end();)
             it = (it->second == g || it->first == g) ? toileCaster.erase(it) : std::next(it);
+        for (auto it = acierCible.begin(); it != acierCible.end();)
+            it = (it->second == g || it->first == g) ? acierCible.erase(it) : std::next(it);
     }
 
     // appelé par le coeur quand un coup va tuer un joueur : true = il reste à 1 point de vie
