@@ -42,6 +42,7 @@ using namespace compagnons_data;
 extern bool (*gCpgEstCompagnon)(Player const*);
 extern const char* (*gCpgNom)(uint32);
 extern bool (*gCpgAutorise)(uint32);
+extern Player* (*gCpgParNom)(Player const*, std::string const&);
 extern std::function<int(Player const*)> gRoleCustom;     // overlay AiFactory.cpp (déjà rempli par le module classes)
 extern std::function<int(Player const*)> gTabCustom;
 
@@ -254,6 +255,7 @@ namespace cmangos_module
         gCpgEstCompagnon = [](Player const* p) { return instance && p && instance->EstCompagnon(p->GetGUIDLow()); };
         gCpgNom = [](uint32 g) { return instance ? instance->NomAffiche(g) : nullptr; };
         gCpgAutorise = [](uint32 g) { return instance && instance->EstCompagnon(g); };
+        gCpgParNom = [](Player const* emetteur, std::string const& nom) -> Player* { return instance ? instance->ParNomAffiche(emetteur, nom) : nullptr; };
         sLog.outString("Compagnons : %u compagnons, %u bots connus", COMPAGNONS_N, uint32(botCpg.size()));
     }
 
@@ -261,6 +263,31 @@ namespace cmangos_module
     {
         std::lock_guard<std::recursive_mutex> l(lock);
         return botCpg.count(g) != 0;
+    }
+
+    // compagnon du joueur retrouvé par son nom affiché (chuchotements de l'addon Mangosbot, qui utilise le nom du groupe)
+    Player* CompagnonsModule::ParNomAffiche(Player const* emetteur, std::string const& nom)
+    {
+        if (!emetteur)
+            return nullptr;
+        std::wstring cherche;
+        if (!Utf8toWStr(nom, cherche))
+            return nullptr;
+        wstrToLower(cherche);
+        std::lock_guard<std::recursive_mutex> l(lock);
+        for (auto const& a : actifs)
+        {
+            if (a.proprio != emetteur->GetGUIDLow())
+                continue;
+            const char* n = NomAffiche(a.bot);
+            std::wstring w;
+            if (!n || !Utf8toWStr(n, w))
+                continue;
+            wstrToLower(w);
+            if (w == cherche)
+                return sObjectMgr.GetPlayer(ObjectGuid(HIGHGUID_PLAYER, a.bot));
+        }
+        return nullptr;
     }
 
     const char* CompagnonsModule::NomAffiche(uint32 g) const

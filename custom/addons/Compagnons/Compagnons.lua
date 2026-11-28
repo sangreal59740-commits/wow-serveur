@@ -1314,10 +1314,12 @@ end
 -- compagnon inspecté : membre du groupe dont le nom est « début de la clé + 4 lettres »
 local function CompagnonInspecte(unit)
 	if not unit or not UnitExists(unit) or not UnitIsPlayer(unit) then return nil end
-	if not (UnitInParty(unit) or UnitInRaid(unit)) then return nil end
 	local nom = UnitName(unit)
 	if not nom then return nil end
+	if not (UnitInParty(unit) or UnitInRaid(unit) or nom == CPG_S6Nom) then return nil end
 	for id = 1, NB do
+		-- nom affiché (« Zureetha ») ou nom du personnage bot (début de la clé + 4 lettres)
+		if nom == D[id].nom then return id end
 		local b = PREFIXES[id]
 		if string.len(nom) == string.len(b) + 4 and string.sub(nom, 1, string.len(b)) == b then
 			return id
@@ -1461,6 +1463,7 @@ function CPG_Sixieme(reste)
 		return
 	end
 	s6Nom, s6Vu = nom, GetTime()
+	CPG_S6Nom = affiche
 	pv, pvmax, pw, pwmax, et = tonumber(pv), tonumber(pvmax), tonumber(pw), tonumber(pwmax), tonumber(et)
 	if pvmax < 1 then pvmax = 1 end
 	if pwmax < 1 then pwmax = 1 end

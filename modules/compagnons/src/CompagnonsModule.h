@@ -79,6 +79,7 @@ namespace cmangos_module
         // pour les crochets du cœur et de playerbot
         bool EstCompagnon(uint32 botGuid) const;
         const char* NomAffiche(uint32 botGuid) const;
+        Player* ParNomAffiche(Player const* emetteur, std::string const& nom);
         int Role(uint32 botGuid) const;
         int Onglet(uint32 botGuid) const;
 
