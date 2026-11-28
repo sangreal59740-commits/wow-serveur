@@ -107,6 +107,7 @@ namespace cmangos_module
         void Offrir(Player* p);
         void Sixieme(uint32 dt);
         void GroupeComplet(Player* p);
+        void IASecours(Player* bot, Player* maitre, CpgActif& a);
         void Suivre(uint32 dt);
         void Preparer(Player* bot, Player* proprio, CpgActif& a, bool complet);
         void Sorts(Player* bot, uint32 cpg);

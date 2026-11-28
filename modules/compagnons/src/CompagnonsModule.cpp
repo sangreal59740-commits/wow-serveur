@@ -1022,6 +1022,166 @@ namespace cmangos_module
         a.combatDepuis = bot->IsInCombat() ? a.combatDepuis + 1000 : 0;
         if (bot->IsAlive() && bot->IsInCombat())
             Ultime(bot, maitre, a);
+        if (bot->IsAlive())
+            IASecours(bot, maitre, a);
+    }
+
+    // ------------------------------------------------------------------ IA de secours (classes custom sans IA de bot)
+    // Martyr, Tisserand, Fossoyeur, Sniper (et l'engagement des Nécromanciens) : cible, attaque de base, familier, sorts de la fiche.
+    static bool ClasseSansIA(uint8 cls)
+    {
+        return cls == 6 || cls == 10 || cls == 12 || cls == 13 || cls == 14;
+    }
+
+    static bool CibleValide(Player* bot, Unit* u)
+    {
+        return u && u->IsAlive() && bot->CanAttack(u) && u->IsInMap(bot) && bot->IsWithinDistInMap(u, 40.0f) && u->IsInCombat();
+    }
+
+    void CompagnonsModule::IASecours(Player* bot, Player* maitre, CpgActif& a)
+    {
+        Compagnon const* d = Def(a.cpg);
+        if (!d || !ClasseSansIA(d->cls) || bot->IsMounted())
+            return;
+        Group* g = maitre->GetGroup();
+        // cible : un tank prend d'abord ce qui frappe un autre membre ; sinon cible du joueur, des membres, puis ce qui attaque le groupe
+        Unit* v = nullptr;
+        if (d->role == 0 && g)
+            for (GroupReference* ref = g->GetFirstMember(); ref && !v; ref = ref->next())
+                if (Player* m = ref->getSource())
+                    if (m != bot && m->IsInMap(bot))
+                        for (Unit* att : m->getAttackers())
+                            if (CibleValide(bot, att) && att->GetVictim() != bot)
+                            {
+                                v = att;
+                                break;
+                            }
+        if (!v && CibleValide(bot, bot->GetVictim()))
+            v = bot->GetVictim();
+        if (!v && CibleValide(bot, maitre->GetVictim()))
+            v = maitre->GetVictim();
+        if (!v && g)
+            for (GroupReference* ref = g->GetFirstMember(); ref && !v; ref = ref->next())
+                if (Player* m = ref->getSource())
+                    if (m != bot && m->IsInMap(bot))
+                    {
+                        if (CibleValide(bot, m->GetVictim()))
+                            v = m->GetVictim();
+                        else
+                            for (Unit* att : m->getAttackers())
+                                if (CibleValide(bot, att))
+                                {
+                                    v = att;
+                                    break;
+                                }
+                    }
+        if (!v)
+            for (Unit* att : bot->getAttackers())
+                if (CibleValide(bot, att))
+                {
+                    v = att;
+                    break;
+                }
+
+        uint32 L = bot->GetLevel();
+        bool distance = d->role == 1 || d->role == 3 || d->role == 4 || d->cls == 10;
+        if (d->cls == 10 && !bot->HasSpell(75))              // Sniper : tir automatique
+            bot->learnSpell(75, false);
+
+        // hors combat : familier appelé, buffs entretenus
+        if (!v)
+        {
+            if (bot->IsInCombat() || bot->IsNonMeleeSpellCasted(false))
+                return;
+            for (uint32 i = 0; i < d->nSorts; ++i)
+            {
+                uint32 id = d->sorts[i].id;
+                SpellEntry const* sp = sSpellTemplate.LookupEntry<SpellEntry>(id);
+                if (!sp || d->sorts[i].niveau > L || !bot->HasSpell(id) || IsPassiveSpell(sp) || !bot->IsSpellReady(*sp))
+                    continue;
+                bool familier = false, aura = false;
+                for (int e = 0; e < 3; ++e)
+                {
+                    familier |= sp->Effect[e] == SPELL_EFFECT_SUMMON_PET;
+                    aura |= sp->Effect[e] == SPELL_EFFECT_APPLY_AURA && sp->EffectImplicitTargetA[e] == TARGET_UNIT_CASTER;
+                }
+                if ((familier && !bot->GetPet()) || (aura && IsPositiveSpell(sp, bot, bot) && !bot->HasAura(id) && GetSpellDuration(sp) > 30000))
+                    if (bot->CastSpell(bot, id, TRIGGERED_NONE) == SPELL_CAST_OK)
+                        return;
+            }
+            return;
+        }
+
+        // attaque de base
+        if (bot->GetSelectionGuid() != v->GetObjectGuid())
+            bot->SetSelectionGuid(v->GetObjectGuid());
+        if (bot->GetVictim() != v)
+            bot->Attack(v, !distance);
+        if (!distance)
+        {
+            if (!bot->CanReachWithMeleeAttack(v) && !bot->IsNonMeleeSpellCasted(false))
+                bot->GetMotionMaster()->MoveChase(v);
+        }
+        else
+        {
+            if ((bot->GetDistance(v) > 30.0f || !bot->IsWithinLOSInMap(v)) && !bot->IsNonMeleeSpellCasted(false))
+                bot->GetMotionMaster()->MoveChase(v, 20.0f);
+            if (bot->HasSpell(75) && bot->GetWeaponForAttack(RANGED_ATTACK, true, true) && !bot->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL)
+                && bot->GetDistance(v) > 8.0f)
+                bot->CastSpell(v, 75, TRIGGERED_NONE);
+        }
+        // familier et invocations : même cible
+        bot->CallForAllControlledUnits([v](Unit* u)
+        {
+            if (u && u->IsAlive() && u->GetVictim() != v && u->AI())
+                u->AI()->AttackStart(v);
+        }, CONTROLLED_PET | CONTROLLED_GUARDIANS);
+
+        // sorts de la fiche : un par seconde, soins d'abord, puis buffs, puis attaques
+        if (bot->IsNonMeleeSpellCasted(false, false, true))
+            return;
+        Player* blesse = nullptr;
+        if (g)
+            for (GroupReference* ref = g->GetFirstMember(); ref; ref = ref->next())
+                if (Player* m = ref->getSource())
+                    if (m->IsAlive() && m->IsInMap(bot) && bot->IsWithinDistInMap(m, 40.0f) && m->GetHealthPercent() < 75.0f &&
+                        (!blesse || m->GetHealthPercent() < blesse->GetHealthPercent()))
+                        blesse = m;
+        for (int passe = 0; passe < 3; ++passe)
+            for (int i = int(d->nSorts) - 1; i >= 0; --i)        // rangs les plus hauts d'abord
+            {
+                uint32 id = d->sorts[i].id;
+                SpellEntry const* sp = sSpellTemplate.LookupEntry<SpellEntry>(id);
+                if (!sp || d->sorts[i].niveau > L || !bot->HasSpell(id) || IsPassiveSpell(sp) || !bot->IsSpellReady(*sp))
+                    continue;
+                bool soin = false, aura = false, familier = false;
+                for (int e = 0; e < 3; ++e)
+                {
+                    soin |= sp->Effect[e] == SPELL_EFFECT_HEAL || (sp->Effect[e] == SPELL_EFFECT_APPLY_AURA && sp->EffectApplyAuraName[e] == SPELL_AURA_PERIODIC_HEAL);
+                    aura |= sp->Effect[e] == SPELL_EFFECT_APPLY_AURA;
+                    familier |= sp->Effect[e] == SPELL_EFFECT_SUMMON_PET;
+                }
+                if (familier)
+                {
+                    if (passe == 1 && !bot->GetPet() && bot->CastSpell(bot, id, TRIGGERED_NONE) == SPELL_CAST_OK)
+                        return;
+                    continue;
+                }
+                bool positif = IsPositiveSpell(sp, bot, bot);
+                Unit* cible = nullptr;
+                if (passe == 0 && soin && blesse)
+                    cible = blesse;
+                else if (passe == 1 && positif && !soin && aura && !bot->HasAura(id))
+                    cible = bot;
+                else if (passe == 2 && !positif)
+                {
+                    if (aura && v->HasAura(id))                  // pas de nouveau DoT tant que le précédent dure
+                        continue;
+                    cible = v;
+                }
+                if (cible && bot->CastSpell(cible, id, TRIGGERED_NONE) == SPELL_CAST_OK)
+                    return;
+            }
     }
 
     // sorts : seuls ceux de la fiche (tous les rangs jusqu'au niveau), les postures et quelques sorts de service ;
