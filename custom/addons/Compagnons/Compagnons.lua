@@ -3,7 +3,7 @@
 -- Le serveur (module compagnons) répond aux commandes .cpg par des messages « ##CPG ... », lus puis masqués :
 --   L <solde> <id:actif;...>        compagnons possédés par ce personnage
 --   F <id>|<niv>|<points>|<rangs>A/M|<stats>   fiche
---   G <id>|<cou,anneau1,anneau2,bijou1,bijou2>|<orbe1,orbe2>|<artefact1,artefact2>|<actif>
+--   G <id>|<cou,anneau1,anneau2,bijou1,bijou2>|<orbe1,orbe2>|<artefact bleu,rouge,vert,jaune>|<actif>
 --   S <solde>   A <id>|<catégorie>|<nom>|<prix>|<qualité>|<type>|<objet>|<description>   B (fin du catalogue)
 
 local D = Compagnons_Donnees
@@ -584,7 +584,10 @@ F.baseAide:SetText("Survole une pièce pour voir ses stats. Elles suivent le niv
 -- emplacements modifiables
 F.modif = Panneau(F.p1, 300, 420, "Ce que tu peux lui donner")
 F.modif:SetPoint("TOPLEFT", F.base, "TOPRIGHT", 10, 0)
-local EMPL = { { "Cou" }, { "Anneau 1" }, { "Anneau 2" }, { "Bijou 1" }, { "Bijou 2" }, { "Orbe 1" }, { "Orbe 2" }, { "Artefact 1" }, { "Artefact 2" } }
+local EMPL = { { "Cou" }, { "Anneau 1" }, { "Anneau 2" }, { "Bijou 1" }, { "Bijou 2" }, { "Orbe 1" }, { "Orbe 2" },
+	{ "Artefact bleu", "Endurance", { 0.3, 0.55, 1 } }, { "Artefact rouge", "Force ou Intelligence", { 1, 0.3, 0.3 } },
+	{ "Artefact vert", "Critique ou toucher", { 0.3, 0.9, 0.35 } }, { "Artefact jaune", "Défense, puissance des sorts ou d'attaque", { 1, 0.85, 0.15 } } }
+local NB_EMPL = 11
 F.cases = {}
 local dernierSac, derniereCase = nil, nil
 
@@ -600,7 +603,7 @@ local function Poser(empl)
 	return true
 end
 
-for i = 1, 9 do
+for i = 1, NB_EMPL do
 	local b = CreateFrame("Button", nil, F.modif)
 	b:SetWidth(36)
 	b:SetHeight(36)
@@ -621,7 +624,7 @@ for i = 1, 9 do
 	b.bord:SetPoint("CENTER", b, "CENTER", 0, 0)
 	b.bord:SetVertexColor(OR[1], OR[2], OR[3])
 	b.bord:SetAlpha(0.5)
-	b.lib = Texte(F.modif, 9, GRIS)
+	b.lib = Texte(F.modif, 9, EMPL[i][3] or GRIS)
 	b.lib:SetPoint("TOPLEFT", b, "TOPRIGHT", 8, -2)
 	b.lib:SetText(EMPL[i][1])
 	b.nom = Texte(F.modif, 10, TEXTE)
@@ -651,7 +654,9 @@ for i = 1, 9 do
 			if this.n >= 6 and this.n <= 7 then
 				GameTooltip:AddLine("Orbe du compagnon : trouvée sur les élites rares et les derniers boss de donjon. Deux couleurs différentes.", 1, 1, 1, 1)
 			elseif this.n >= 8 then
-				GameTooltip:AddLine("Artefact : deux couleurs différentes. Les améliorations de la machine restent sur ton personnage.", 1, 1, 1, 1)
+				local c = EMPL[this.n][3]
+				GameTooltip:SetText(EMPL[this.n][1] .. " (" .. EMPL[this.n][2] .. ")", c[1], c[2], c[3])
+				GameTooltip:AddLine("Un artefact de chaque couleur, comme sur ta fiche. Il va tout seul dans la case de sa couleur. Les améliorations de la machine restent sur ton personnage.", 1, 1, 1, 1)
 			else
 				GameTooltip:AddLine("Le compagnon doit être avec toi pour changer cet objet.", 1, 1, 1, 1)
 			end
@@ -825,9 +830,10 @@ function Compagnons_MajFiche()
 	local ids = {}
 	if g.equip then
 		for i = 1, 5 do ids[i] = g.equip[i] end
-		ids[6], ids[7], ids[8], ids[9] = g.orbes[1], g.orbes[2], g.artefacts[1], g.artefacts[2]
+		ids[6], ids[7] = g.orbes[1], g.orbes[2]
+		for k = 1, 4 do ids[7 + k] = g.artefacts[k] end
 	end
-	for i = 1, 9 do
+	for i = 1, NB_EMPL do
 		local b = F.cases[i]
 		local e = ids[i] or 0
 		b.id = e
@@ -846,8 +852,9 @@ function Compagnons_MajFiche()
 			b.ic:SetTexture(nil)
 			b.nom:SetText("Libre")
 			b.nom:SetTextColor(0.5, 0.52, 0.58)
-			b.bord:SetVertexColor(OR[1], OR[2], OR[3])
-			b.bord:SetAlpha(0.45)
+			local c = EMPL[i][3] or OR
+			b.bord:SetVertexColor(c[1], c[2], c[3])
+			b.bord:SetAlpha(EMPL[i][3] and 0.8 or 0.45)
 		end
 	end
 	-- caractéristiques
@@ -1163,7 +1170,7 @@ local function EmplacementPour(id)
 	if equip == "INVTYPE_FINGER" then return libre(2, 3) end
 	if equip == "INVTYPE_TRINKET" then return libre(4, 5) end
 	if not equip or equip == "" then
-		return (etat.g.artefacts and etat.g.artefacts[1] ~= 0 and etat.g.artefacts[2] == 0) and 9 or 8
+		return 8            -- artefact : le serveur le range dans la case de sa couleur
 	end
 	return nil
 end
@@ -1288,7 +1295,7 @@ ev:SetScript("OnUpdate", function()
 	if now - tMaj > 1 then
 		tMaj = now
 		if G:IsVisible() and etat.fiche and F.p1:IsVisible() then
-			for i = 1, 9 do
+			for i = 1, NB_EMPL do
 				local b = F.cases[i]
 				if b.id and b.id ~= 0 and not Texture(b.id) then
 					Compagnons_MajFiche()

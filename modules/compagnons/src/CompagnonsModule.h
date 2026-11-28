@@ -15,7 +15,7 @@
 //  - la pierre (ou .cpg invoquer) le fait apparaître à côté du joueur et l'ajoute à son groupe ; 4 compagnons au maximum
 //  - c'est un bot (compte CPG<guid du joueur>) toujours au niveau de son propriétaire, avec les seuls sorts de sa fiche,
 //    la puissance de sa rareté, un stuff de base fixe (stats par aura), ses talents à lui et son ultime
-//  - le joueur change seulement cou, anneaux, bijoux, 2 artefacts et 2 orbes (couleurs différentes)
+//  - le joueur change seulement cou, anneaux, bijoux, 4 artefacts (un par couleur) et 2 orbes (couleurs différentes)
 //  - les compagnons ne prennent pas de part d'XP ; le joueur gagne 10 % d'XP de plus par autre vrai joueur du groupe
 //  - commandes .cpg (utilisées par l'addon Compagnons) : liste, fiche, invoquer, talent, reset, equiper, retirer, boutique, acheter
 
@@ -32,7 +32,7 @@ namespace cmangos_module
         uint32 bot = 0;              // guid du personnage bot (0 : pas encore créé)
         std::string talents;         // 11 chiffres : rangs des 10 talents puis l'ultime ; vide = répartition automatique
         uint32 orbes[2] = { 0, 0 };  // entrées des orbes posées
-        uint32 artefacts[2] = { 0, 0 };
+        uint32 artefacts[4] = { 0, 0, 0, 0 };          // bleu, rouge, vert, jaune
         bool actif = false;          // invoqué
     };
 

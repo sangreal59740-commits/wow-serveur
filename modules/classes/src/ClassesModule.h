@@ -46,6 +46,7 @@ namespace cmangos_module
         void OnUpdate(uint32 elapsed) override;
 
         void BotThink(Player* bot);
+        void NouvIA(Player* bot);
         void Upkeep(Player* player);
         void OnDealDamage(Unit* unit, Unit* victim, uint32 health, uint32 damage) override;
         void OnDealHeal(Unit* unit, Unit* victim, int32 gain, uint32 addHealth) override;

@@ -143,6 +143,8 @@ namespace cmangos_module
         }
         if (cls == C_NECRO || cls == C_SNIPER || cls == C_META)
             return int(player->GetGUIDLow() % 3);           // bots custom hors vague : un des 3 arbres, fixe
+        if (cls >= 12)
+            return int(player->GetGUIDLow() % 4);           // Tisserand, Fossoyeur, Martyr : un des 4 arbres, fixe
         return -1;
     }
 
@@ -150,7 +152,7 @@ namespace cmangos_module
     static bool Is4thBot(Player* player)
     {
         uint8 cls = player->getClass();
-        return IsBot(player) && cls != C_NECRO && cls != C_SNIPER && cls != C_META && BotTab(player) == 3;
+        return IsBot(player) && cls < 12 && cls != C_NECRO && cls != C_SNIPER && cls != C_META && BotTab(player) == 3;
     }
 
     static bool EnGroupe(Player* p)
@@ -169,6 +171,14 @@ namespace cmangos_module
         int tab = BotTab(player);
         if (cls == C_META)
             return tab == 0 ? 1 : tab == 2 ? 0 : 2;     // Totémique soin, Druidique cac, Angélique tank
+        if (cls >= 12 && tab >= 0 && tab <= 3)
+        {
+            // Tisserand : Trame soin, Lien soutien, Fil tranchant distance, Moire cac
+            // Fossoyeur : Profanateur cac, Requiem distance, Charnier cac (le chien), Passeur soutien
+            // Martyr : Bastion tank, Saignée cac, Offrande soin, Hémophage cac
+            static const int ROLES[3][4] = { { 1, 3, 3, 2 }, { 2, 3, 2, 3 }, { 0, 2, 1, 2 } };
+            return ROLES[cls - 12][tab];
+        }
         if (tab != 3)
             return -1;
         switch (cls)
@@ -1695,7 +1705,7 @@ namespace cmangos_module
                 uint8 cls = p->getClass();
                 // classes vanilla : les vrais joueurs et les bots qui jouent une 4e spé (un sur quatre)
                 // (les compagnons aussi : leur 4e spé a besoin de l'entretien, comme pour un joueur)
-                if (cls != C_NECRO && cls != C_SNIPER && cls != C_META && IsBot(p) && !Is4thBot(p) && !(gCpgEstCompagnon && gCpgEstCompagnon(p)))
+                if (cls < 12 && cls != C_NECRO && cls != C_SNIPER && cls != C_META && IsBot(p) && !Is4thBot(p) && !(gCpgEstCompagnon && gCpgEstCompagnon(p)))
                     continue;
                 if (Map* map = p->GetMap())
                     todo.emplace_back(map, p->GetObjectGuid());
@@ -2232,12 +2242,98 @@ namespace cmangos_module
         return bot->CastSpell(target, info, TRIGGERED_NONE) == SPELL_CAST_OK;
     }
 
+    // ------------------------------------------------------------------ bots du Tisserand, du Fossoyeur et du Martyr
+    // IA simple : cible, attaque de base, invocations, puis un sort de la classe par seconde (soins, buffs, attaques)
+    void ClassesModule::NouvIA(Player* bot)
+    {
+        int role = RoleBot(bot);
+        Unit* v = CibleCombat(bot);
+        bool distance = role == 1 || role == 3;
+        // sorts actifs de la classe connus du bot (sorts 40000-42999, sorts de talents 44000-44999)
+        std::vector<SpellEntry const*> sorts;
+        for (auto const& kv : bot->GetSpellMap())
+        {
+            uint32 id = kv.first;
+            if (kv.second.state == PLAYERSPELL_REMOVED || kv.second.disabled || !((id >= 40000 && id < 43000) || (id >= 44000 && id < 45000)))
+                continue;
+            SpellEntry const* sp = sSpellTemplate.LookupEntry<SpellEntry>(id);
+            if (sp && !IsPassiveSpell(sp) && bot->IsSpellReady(*sp))
+                sorts.push_back(sp);
+        }
+        auto lancer = [&](Unit* cible, SpellEntry const* sp) { return cible && bot->CastSpell(cible, sp->Id, TRIGGERED_NONE) == SPELL_CAST_OK; };
+        auto estAura = [](SpellEntry const* sp, uint32 aura) {
+            for (int e = 0; e < 3; ++e)
+                if (sp->Effect[e] == SPELL_EFFECT_APPLY_AURA && (!aura || sp->EffectApplyAuraName[e] == aura))
+                    return true;
+            return false;
+        };
+        // posture d'abord (Posture du profanateur...), seulement pour le rôle cac du Fossoyeur
+        if (!v)
+        {
+            if (bot->IsInCombat())
+                return;
+            for (SpellEntry const* sp : sorts)       // buffs longs hors combat
+                if (estAura(sp, 0) && IsPositiveSpell(sp, bot, bot) && !bot->HasAura(sp->Id) && GetSpellDuration(sp) > 60000
+                    && !estAura(sp, SPELL_AURA_MOD_SHAPESHIFT) && lancer(bot, sp))
+                    return;
+            return;
+        }
+        if (bot->GetSelectionGuid() != v->GetObjectGuid())
+            bot->SetSelectionGuid(v->GetObjectGuid());
+        if (bot->GetVictim() != v)
+            bot->Attack(v, !distance);
+        if (!distance && !bot->CanReachWithMeleeAttack(v))
+            bot->GetMotionMaster()->MoveChase(v);
+        else if (distance && (bot->GetDistance(v) > 30.0f || !bot->IsWithinLOSInMap(v)))
+            bot->GetMotionMaster()->MoveChase(v, 20.0f);
+        bot->CallForAllControlledUnits([v](Unit* u)
+        {
+            if (u && u->IsAlive() && u->GetVictim() != v && u->AI())
+                u->AI()->AttackStart(v);
+        }, CONTROLLED_PET | CONTROLLED_GUARDIANS);
+        if (bot->IsNonMeleeSpellCasted(false, false, true))
+            return;
+        Player* blesse = nullptr;
+        if (Group* g = bot->GetGroup())
+        {
+            for (GroupReference* ref = g->GetFirstMember(); ref; ref = ref->next())
+                if (Player* m = ref->getSource())
+                    if (m->IsAlive() && m->IsInMap(bot) && bot->IsWithinDistInMap(m, 40.0f) && m->GetHealthPercent() < 75.0f &&
+                        (!blesse || m->GetHealthPercent() < blesse->GetHealthPercent()))
+                        blesse = m;
+        }
+        else if (bot->GetHealthPercent() < 75.0f)
+            blesse = bot;
+        // soins (rôle soin, ou un allié en danger), buffs, puis attaques ; les sorts les plus chers d'abord
+        std::sort(sorts.begin(), sorts.end(), [](SpellEntry const* a, SpellEntry const* b) { return a->Id > b->Id; });
+        for (int passe = 0; passe < 3; ++passe)
+            for (SpellEntry const* sp : sorts)
+            {
+                bool soin = false;
+                for (int e = 0; e < 3; ++e)
+                    soin |= sp->Effect[e] == SPELL_EFFECT_HEAL || (sp->Effect[e] == SPELL_EFFECT_APPLY_AURA && sp->EffectApplyAuraName[e] == SPELL_AURA_PERIODIC_HEAL);
+                bool positif = IsPositiveSpell(sp, bot, bot);
+                if (passe == 0 && soin && blesse && (role == 1 || blesse->GetHealthPercent() < 40.0f) && lancer(blesse, sp))
+                    return;
+                if (passe == 1 && positif && !soin && estAura(sp, 0) && !bot->HasAura(sp->Id) && lancer(bot, sp))
+                    return;
+                if (passe == 2 && !positif && !(estAura(sp, 0) && v->HasAura(sp->Id)) && lancer(v, sp))
+                    return;
+            }
+    }
+
     void ClassesModule::BotThink(Player* bot)
     {
         if (!bot->IsAlive() || bot->IsNonMeleeSpellCasted(false) || bot->IsMounted())
             return;
         std::lock_guard<std::recursive_mutex> guard(lock);
         uint8 cls = bot->getClass();
+        if (cls >= 12)
+        {
+            if (!(gCpgEstCompagnon && gCpgEstCompagnon(bot)))   // les compagnons ont l'IA de secours du module compagnons
+                NouvIA(bot);
+            return;
+        }
         if (cls != C_NECRO && cls != C_SNIPER && cls != C_META)
         {
             Bot4Think(bot);

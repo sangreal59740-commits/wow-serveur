@@ -231,9 +231,9 @@ w("")
 SANS_EPIQUE = set()
 w("-- Pools de butin : bleus et épiques du monde par niveau, montures")
 for lv in sorted(refs):
-    for ref, d, lo, hi in ((REF_BLUE + lv, BLUES, lv - 2, lv + 3), (REF_EPIC + lv, EPICS, lv - 3, lv + 6)):
+    for ref, d, lo, hi in ((REF_BLUE + lv, BLUES, lv - 2, lv + 3), (REF_EPIC + lv, EPICS, lv - 5, lv + 5)):
         if d is EPICS:
-            # épiques seulement du niveau (-3 à +6) ; aucun à ce niveau : les bleus du niveau (l'alpha en donne 2)
+            # épiques seulement du niveau (+-5) ; aucun à ce niveau : les bleus du niveau (l'alpha en donne 2)
             items = sorted(set(x[0] for il in range(lo, hi + 1) for x in EPICS.get(il, [])))
             if not items:
                 items = sorted(set(x[0] for x in pool(BLUES, lv - 2, lv + 3, 8)))

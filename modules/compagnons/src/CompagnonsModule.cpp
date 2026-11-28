@@ -230,13 +230,28 @@ namespace cmangos_module
         instance = this;
     }
 
+    // couleur d'un artefact : 1 bleu, 2 rouge, 3 vert, 4 jaune (5 = mascotte, refusée), 0 si ce n'est pas un artefact
+    static uint32 ArtefactCouleur(uint32 entry)
+    {
+        if (auto r = WorldDatabase.PQuery("SELECT `type` FROM `custom_relique_objet` WHERE `entry` = %u", entry))
+            return r->Fetch()[0].GetUInt32();
+        return 0;
+    }
+
     void CompagnonsModule::OnInitialize()
     {
         CharacterDatabase.Execute(
             "CREATE TABLE IF NOT EXISTS `custom_cpg` (`proprio` INT UNSIGNED NOT NULL, `cpg` TINYINT UNSIGNED NOT NULL, `bot` INT UNSIGNED NOT NULL DEFAULT 0,"
             " `talents` VARCHAR(16) NOT NULL DEFAULT '', `orbe1` INT UNSIGNED NOT NULL DEFAULT 0, `orbe2` INT UNSIGNED NOT NULL DEFAULT 0,"
-            " `artefact1` INT UNSIGNED NOT NULL DEFAULT 0, `artefact2` INT UNSIGNED NOT NULL DEFAULT 0, `actif` TINYINT UNSIGNED NOT NULL DEFAULT 0,"
+            " `artefact1` INT UNSIGNED NOT NULL DEFAULT 0, `artefact2` INT UNSIGNED NOT NULL DEFAULT 0, `artefact3` INT UNSIGNED NOT NULL DEFAULT 0,"
+            " `artefact4` INT UNSIGNED NOT NULL DEFAULT 0, `actif` TINYINT UNSIGNED NOT NULL DEFAULT 0,"
             " `date` DATETIME NOT NULL, PRIMARY KEY (`proprio`, `cpg`), KEY `bot` (`bot`)) ENGINE=InnoDB DEFAULT CHARSET=utf8");
+        // 4 artefacts (un par couleur, 28/11) : colonnes ajoutées aux tables plus anciennes
+        if (auto r = CharacterDatabase.Query("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()"
+                                             " AND TABLE_NAME = 'custom_cpg' AND COLUMN_NAME = 'artefact3'"))
+            if (r->Fetch()[0].GetUInt32() == 0)
+                CharacterDatabase.DirectExecute("ALTER TABLE `custom_cpg` ADD COLUMN `artefact3` INT UNSIGNED NOT NULL DEFAULT 0 AFTER `artefact2`,"
+                                                " ADD COLUMN `artefact4` INT UNSIGNED NOT NULL DEFAULT 0 AFTER `artefact3`");
         CharacterDatabase.Execute("CREATE TABLE IF NOT EXISTS `custom_bot_arbre` (`guid` INT UNSIGNED NOT NULL, `arbre` TINYINT UNSIGNED NOT NULL,"
                                   " PRIMARY KEY (`guid`)) ENGINE=InnoDB DEFAULT CHARSET=utf8");
         CharacterDatabase.Execute("DELETE FROM `custom_cpg` WHERE `proprio` NOT IN (SELECT `guid` FROM `characters`)");
@@ -348,7 +363,8 @@ namespace cmangos_module
         charges.insert(proprio);
         auto& v = possessions[proprio];
         v.clear();
-        if (auto r = CharacterDatabase.PQuery("SELECT `cpg`, `bot`, `talents`, `orbe1`, `orbe2`, `artefact1`, `artefact2`, `actif` FROM `custom_cpg` WHERE `proprio` = %u", proprio))
+        if (auto r = CharacterDatabase.PQuery("SELECT `cpg`, `bot`, `talents`, `orbe1`, `orbe2`, `artefact1`, `artefact2`, `artefact3`, `artefact4`, `actif`"
+                                              " FROM `custom_cpg` WHERE `proprio` = %u", proprio))
         {
             do
             {
@@ -358,8 +374,23 @@ namespace cmangos_module
                 p.bot = f[1].GetUInt32();
                 p.talents = f[2].GetCppString();
                 p.orbes[0] = f[3].GetUInt32(); p.orbes[1] = f[4].GetUInt32();
-                p.artefacts[0] = f[5].GetUInt32(); p.artefacts[1] = f[6].GetUInt32();
-                p.actif = f[7].GetUInt32() != 0;
+                // chaque artefact dans la case de sa couleur (bleu, rouge, vert, jaune) ; les anciennes fiches à 2 cases sont rangées
+                bool range = false;
+                for (int k = 0; k < 4; ++k)
+                    if (uint32 e = f[5 + k].GetUInt32())
+                    {
+                        uint32 c = ArtefactCouleur(e);
+                        if (c >= 1 && c <= 4 && !p.artefacts[c - 1])
+                        {
+                            p.artefacts[c - 1] = e;
+                            range |= int(c - 1) != k;
+                        }
+                        else
+                            range = true;
+                    }
+                p.actif = f[9].GetUInt32() != 0;
+                if (range && Def(p.cpg))
+                    Sauver(proprio, p);
                 if (Def(p.cpg))
                     v.push_back(p);
             }
@@ -371,9 +402,9 @@ namespace cmangos_module
     {
         std::string t = p.talents;
         CharacterDatabase.escape_string(t);
-        CharacterDatabase.PExecute("UPDATE `custom_cpg` SET `bot` = %u, `talents` = '%s', `orbe1` = %u, `orbe2` = %u, `artefact1` = %u, `artefact2` = %u, `actif` = %u "
-                                   "WHERE `proprio` = %u AND `cpg` = %u", p.bot, t.c_str(), p.orbes[0], p.orbes[1], p.artefacts[0], p.artefacts[1],
-                                   p.actif ? 1 : 0, proprio, p.cpg);
+        CharacterDatabase.PExecute("UPDATE `custom_cpg` SET `bot` = %u, `talents` = '%s', `orbe1` = %u, `orbe2` = %u, `artefact1` = %u, `artefact2` = %u,"
+                                   " `artefact3` = %u, `artefact4` = %u, `actif` = %u WHERE `proprio` = %u AND `cpg` = %u", p.bot, t.c_str(), p.orbes[0], p.orbes[1],
+                                   p.artefacts[0], p.artefacts[1], p.artefacts[2], p.artefacts[3], p.actif ? 1 : 0, proprio, p.cpg);
     }
 
     CpgPossession* CompagnonsModule::Possession(uint32 proprio, uint32 cpg)
@@ -1385,6 +1416,18 @@ namespace cmangos_module
             if (d->armesGenre[i] == 11)
                 bouclier = true;
         Stuff(d, L, bouclier, vals);
+        // les armes portent elles-mêmes l'endurance et la stat principale de la pièce « Arme » (28/11) : on ne les compte pas deux fois
+        for (uint32 i = 0; i < d->nArmes; ++i)
+            if (ItemPrototype const* ip = sObjectMgr.GetItemPrototype(d->armes[i * 12 + Tranche(L)]))
+                for (uint32 k = 0; k < MAX_ITEM_PROTO_STATS; ++k)
+                    switch (ip->ItemStat[k].ItemStatType)
+                    {
+                        case ITEM_MOD_STAMINA: vals[CA_STAT_ENDU] -= ip->ItemStat[k].ItemStatValue; break;
+                        case ITEM_MOD_STRENGTH: vals[CA_STAT_FOR] -= ip->ItemStat[k].ItemStatValue; break;
+                        case ITEM_MOD_AGILITY: vals[CA_STAT_AGI] -= ip->ItemStat[k].ItemStatValue; break;
+                        case ITEM_MOD_INTELLECT: vals[CA_STAT_INT] -= ip->ItemStat[k].ItemStatValue; break;
+                        default: break;
+                    }
         for (uint32 o : p.orbes)
         {
             uint32 c, n;
@@ -1888,7 +1931,7 @@ namespace cmangos_module
         }
         for (int i = 0; i < 5; ++i)
             out << (i ? "," : "") << equip[i];
-        out << "|" << po->orbes[0] << "," << po->orbes[1] << "|" << po->artefacts[0] << "," << po->artefacts[1] << "|";
+        out << "|" << po->orbes[0] << "," << po->orbes[1] << "|" << po->artefacts[0] << "," << po->artefacts[1] << "," << po->artefacts[2] << "," << po->artefacts[3] << "|";
         bool actif = false;
         for (auto const& a : actifs)
             if (a.proprio == p->GetGUIDLow() && a.cpg == cpg)
@@ -2004,7 +2047,7 @@ namespace cmangos_module
     }
 
     // ------------------------------------------------------------------ addon : équipement modifiable
-    // emplacements : 1 cou, 2 anneau 1, 3 anneau 2, 4 bijou 1, 5 bijou 2, 6 orbe 1, 7 orbe 2, 8 artefact 1, 9 artefact 2
+    // emplacements : 1 cou, 2 anneau 1, 3 anneau 2, 4 bijou 1, 5 bijou 2, 6 orbe 1, 7 orbe 2, 8 à 11 artefacts bleu, rouge, vert, jaune
     static bool Rendre(Player* p, uint32 entry)
     {
         ItemPosCountVec dest;
@@ -2019,13 +2062,6 @@ namespace cmangos_module
         return p->CanStoreItem(NULL_BAG, NULL_SLOT, dest, it, bagSlot, false);
     }
 
-    static uint32 ArtefactCouleur(uint32 entry)
-    {
-        if (auto r = WorldDatabase.PQuery("SELECT `type` FROM `custom_relique_objet` WHERE `entry` = %u", entry))
-            return r->Fetch()[0].GetUInt32();
-        return 0;
-    }
-
     bool CompagnonsModule::HandleEquiper(WorldSession* session, const std::string& args)
     {
         std::lock_guard<std::recursive_mutex> l(lock);
@@ -2037,7 +2073,7 @@ namespace cmangos_module
         in >> cpg >> sac >> place >> empl;
         Compagnon const* d = Def(cpg);
         CpgPossession* po = Possession(p->GetGUIDLow(), cpg);
-        if (!d || !po || empl < 1 || empl > 9 || sac > 4)
+        if (!d || !po || empl < 1 || empl > 11 || sac > 4)
             return true;
         if (p->IsInCombat())
         {
@@ -2090,13 +2126,8 @@ namespace cmangos_module
                 Dire(p, "Cet objet n'est pas un artefact.");
                 return true;
             }
-            uint32 autre = po->artefacts[empl == 8 ? 1 : 0];
-            if (autre && ArtefactCouleur(autre) == coul)
-            {
-                Dire(p, "Ton compagnon porte déjà un artefact de cette couleur.");
-                return true;
-            }
-            uint32& cur = po->artefacts[empl - 8];
+            // l'artefact va dans la case de sa couleur, quelle que soit la case visée (il remplace celui de la même couleur)
+            uint32& cur = po->artefacts[coul - 1];
             uint32 un = 1;
             p->DestroyItemCount(*item, un, true);
             if (cur && !Rendre(p, cur))
@@ -2173,7 +2204,7 @@ namespace cmangos_module
         uint32 cpg = 0, empl = 0;
         in >> cpg >> empl;
         CpgPossession* po = Possession(p->GetGUIDLow(), cpg);
-        if (!po || empl < 1 || empl > 9)
+        if (!po || empl < 1 || empl > 11)
             return true;
         if (empl >= 6)
         {
