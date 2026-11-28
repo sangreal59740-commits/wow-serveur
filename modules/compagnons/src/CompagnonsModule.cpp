@@ -1045,7 +1045,8 @@ namespace cmangos_module
     void CompagnonsModule::IASecours(Player* bot, Player* maitre, CpgActif& a)
     {
         Compagnon const* d = Def(a.cpg);
-        if (!d || !ClasseSansIA(d->cls) || bot->IsMounted())
+        // classes custom, et 4e spé des classes vanilla (sorts custom que l'IA des bots ne connaît pas)
+        if (!d || !(ClasseSansIA(d->cls) || d->tab == 3) || bot->IsMounted())
             return;
         Group* g = maitre->GetGroup();
         // cible : un tank prend d'abord ce qui frappe un autre membre ; sinon cible du joueur, des membres, puis ce qui attaque le groupe
@@ -1109,7 +1110,7 @@ namespace cmangos_module
                     familier |= sp->Effect[e] == SPELL_EFFECT_SUMMON_PET;
                     aura |= sp->Effect[e] == SPELL_EFFECT_APPLY_AURA && sp->EffectImplicitTargetA[e] == TARGET_UNIT_CASTER;
                 }
-                if ((familier && !bot->GetPet()) || (aura && IsPositiveSpell(sp, bot, bot) && !bot->HasAura(id) && GetSpellDuration(sp) > 30000))
+                if ((familier && !bot->GetPet()) || (aura && IsPositiveSpell(sp, bot, bot) && !bot->HasAura(id) && (GetSpellDuration(sp) > 30000 || GetSpellDuration(sp) < 0)))
                     if (bot->CastSpell(bot, id, TRIGGERED_NONE) == SPELL_CAST_OK)
                         return;
             }
@@ -1151,6 +1152,19 @@ namespace cmangos_module
                     if (m->IsAlive() && m->IsInMap(bot) && bot->IsWithinDistInMap(m, 40.0f) && m->GetHealthPercent() < 75.0f &&
                         (!blesse || m->GetHealthPercent() < blesse->GetHealthPercent()))
                         blesse = m;
+        // posture ou forme de la fiche d'abord (certains sorts de 4e spé n'existent que sous une posture : Posture infirmier)
+        for (uint32 i = 0; i < d->nSorts; ++i)
+        {
+            uint32 id = d->sorts[i].id;
+            SpellEntry const* sp = sSpellTemplate.LookupEntry<SpellEntry>(id);
+            if (!sp || d->sorts[i].niveau > L || !bot->HasSpell(id) || bot->HasAura(id) || !bot->IsSpellReady(*sp))
+                continue;
+            bool forme = false;
+            for (int e = 0; e < 3; ++e)
+                forme |= sp->Effect[e] == SPELL_EFFECT_APPLY_AURA && sp->EffectApplyAuraName[e] == SPELL_AURA_MOD_SHAPESHIFT;
+            if (forme && !bot->GetAurasByType(SPELL_AURA_MOD_SHAPESHIFT).size() && bot->CastSpell(bot, id, TRIGGERED_NONE) == SPELL_CAST_OK)
+                return;
+        }
         for (int passe = 0; passe < 3; ++passe)
             for (int i = int(d->nSorts) - 1; i >= 0; --i)        // rangs les plus hauts d'abord
             {

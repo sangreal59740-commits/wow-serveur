@@ -1694,7 +1694,8 @@ namespace cmangos_module
                     continue;
                 uint8 cls = p->getClass();
                 // classes vanilla : les vrais joueurs et les bots qui jouent une 4e spé (un sur quatre)
-                if (cls != C_NECRO && cls != C_SNIPER && cls != C_META && IsBot(p) && !Is4thBot(p))
+                // (les compagnons aussi : leur 4e spé a besoin de l'entretien, comme pour un joueur)
+                if (cls != C_NECRO && cls != C_SNIPER && cls != C_META && IsBot(p) && !Is4thBot(p) && !(gCpgEstCompagnon && gCpgEstCompagnon(p)))
                     continue;
                 if (Map* map = p->GetMap())
                     todo.emplace_back(map, p->GetObjectGuid());
