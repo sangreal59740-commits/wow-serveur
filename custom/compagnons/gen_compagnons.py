@@ -578,6 +578,11 @@ for e, base, sets in ITEMS:
              "RequiredReputationRank=0, startquest=0, lockid=0, PageText=0, area=0, Map=0, ScriptName='', Flags=0, block=0"]
     if 'description' not in sets:
         parts.append("description=''")
+    # effets de l'objet d'origine (proc de Lame-tonnerre, dégâts de Nature en plus...) : effacés sauf sort voulu (pierres, orbes)
+    if '`spellid_1`' not in str(list(sets)) and 'spellid_1' not in sets:
+        parts.append("spellid_1=0, spelltrigger_1=0, spellcharges_1=0, spellcooldown_1=-1, spellcategory_1=0, spellcategorycooldown_1=-1")
+    if 'dmg_min2' not in sets:
+        parts.append("dmg_min2=0, dmg_max2=0, dmg_type2=0")
     for k, v in sets.items():
         col = 'class' if k == 'class_' else k
         parts.append("`%s`=%s" % (col, ("'%s'" % esc(v)) if isinstance(v, str) else v))

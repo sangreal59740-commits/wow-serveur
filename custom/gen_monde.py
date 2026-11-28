@@ -228,10 +228,18 @@ w("DELETE FROM creature_template WHERE Entry BETWEEN %d AND %d;" % (BOSSBASE, RA
 w("DELETE FROM creature_loot_template WHERE entry BETWEEN %d AND %d;" % (BOSSBASE, RAREBASE + 99))
 w("DELETE FROM reference_loot_template WHERE entry BETWEEN %d AND %d;" % (REF_BLUE, REF_MOUNT + 99))
 w("")
+SANS_EPIQUE = set()
 w("-- Pools de butin : bleus et épiques du monde par niveau, montures")
 for lv in sorted(refs):
     for ref, d, lo, hi in ((REF_BLUE + lv, BLUES, lv - 2, lv + 3), (REF_EPIC + lv, EPICS, lv - 3, lv + 6)):
-        items = sorted(set(x[0] for x in pool(d, lo, hi, 8)))
+        if d is EPICS:
+            # épiques seulement du niveau (-3 à +6) ; aucun à ce niveau : les bleus du niveau (l'alpha en donne 2)
+            items = sorted(set(x[0] for il in range(lo, hi + 1) for x in EPICS.get(il, [])))
+            if not items:
+                items = sorted(set(x[0] for x in pool(BLUES, lv - 2, lv + 3, 8)))
+                SANS_EPIQUE.add(lv)
+        else:
+            items = sorted(set(x[0] for x in pool(d, lo, hi, 8)))
         vals = ", ".join("(%d, %d, 0, 1, 1, 1, 0, 'Custom monde')" % (ref, it) for it in items)
         w("INSERT INTO reference_loot_template (entry, item, ChanceOrQuestChance, groupid, mincountOrRef, maxcount, condition_id, comments) VALUES %s;" % vals)
 vals = ", ".join("(%d, %d, 0, 1, 1, 1, 0, 'Custom montures')" % (REF_MOUNT, it) for it in sorted(set(MOUNTS)))
@@ -293,8 +301,8 @@ for bo in rares:
       "VALUES (%d, %d, %d, 1, %.2f, %.2f, %.2f, %.3f, 3600, 7200, 40, 1);" % (cguid, bo['entry'], s['map'], s['x'], s['y'], s['z'], s['o']))
     cguid += 1
     w("INSERT INTO creature_loot_template (entry, item, ChanceOrQuestChance, groupid, mincountOrRef, maxcount, condition_id, comments) VALUES "
-      "(%d, %d, 100, 0, -%d, 1, 0, 'Custom : 1 epique'), (%d, %d, 5, 0, -%d, 1, 0, 'Custom : monture 5 %%');"
-      % (bo['entry'], REF_EPIC + bo['lvl'], REF_EPIC + bo['lvl'], bo['entry'], REF_MOUNT, REF_MOUNT))
+      "(%d, %d, 100, 0, -%d, %d, 0, 'Custom : 1 epique'), (%d, %d, 5, 0, -%d, 1, 0, 'Custom : monture 5 %%');"
+      % (bo['entry'], REF_EPIC + bo['lvl'], REF_EPIC + bo['lvl'], 2 if bo['lvl'] in SANS_EPIQUE else 1, bo['entry'], REF_MOUNT, REF_MOUNT))
 w("")
 w("-- Quêtes des tableaux (textes complétés plus bas avec les noms de la base)")
 for qq in quests:
