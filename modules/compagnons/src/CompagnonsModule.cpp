@@ -994,6 +994,10 @@ namespace cmangos_module
         time_t now = time(nullptr);
         bool demon = d->ultBuff == 7 && a.buffFin > now;
         uint32 disp = demon ? 7970 : d->display;
+        // apparence du PNJ aussi comme apparence « native » : un changement de forme, une posture ou une aura qui se termine
+        // la remettait sur la race du bot (Garde Thomas en orc)
+        if (d->display && bot->GetNativeDisplayId() != d->display)
+            bot->SetNativeDisplayId(d->display);
         if (disp && bot->GetDisplayId() != disp)
             bot->SetDisplayId(disp);
         if (d->display && std::fabs(bot->GetObjectScale() - d->scale) > 0.01f)
