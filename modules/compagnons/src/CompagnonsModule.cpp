@@ -89,6 +89,8 @@ namespace cmangos_module
     // aura cachée d'un canal de statistiques : remplacée si sa valeur change
     static void SetSort(Unit* u, uint32 sp, int32 v)
     {
+        if (!u || !u->IsInWorld())          // familier ou invocation entre deux cartes (entrée de donjon) : pas de sort
+            return;
         int32 cur = INT32_MIN;
         if (Aura* a = u->GetAura(sp, EFFECT_INDEX_0))
             cur = a->GetModifier()->m_amount;
@@ -1135,6 +1137,8 @@ namespace cmangos_module
     // lancement d'un sort par l'IA de secours ; un échec nouveau est noté dans le journal du serveur (diagnostic)
     static bool Lancer(Player* bot, Unit* cible, uint32 id, CpgActif& a)
     {
+        if (!bot->IsInWorld() || (cible && (!cible->IsInWorld() || cible->GetMap() != bot->GetMap())))
+            return false;
         SpellCastResult r = bot->CastSpell(cible, id, TRIGGERED_NONE);
         if (r == SPELL_CAST_OK)
         {
@@ -1577,7 +1581,7 @@ namespace cmangos_module
             SetSort(bot, m.first, m.second);
         // familier et invocations
         std::vector<Unit*> unites;
-        bot->CallForAllControlledUnits([&](Unit* u) { if (u && u->IsAlive()) unites.push_back(u); }, CONTROLLED_PET | CONTROLLED_GUARDIANS);
+        bot->CallForAllControlledUnits([&](Unit* u) { if (u && u->IsAlive() && u->IsInWorld() && u->GetMap() == bot->GetMap()) unites.push_back(u); }, CONTROLLED_PET | CONTROLLED_GUARDIANS);
         for (Unit* u : unites)
             for (uint32 k = 0; k < CANAUX_N; ++k)
                 if (k == CA_DEGATS || k == CA_CRIT || k == CA_PV || k == CA_ARMURE_PCT || k == CA_HATE || k == CA_SUBIS || k == CA_MENACE ||
@@ -1666,7 +1670,7 @@ namespace cmangos_module
             return;
         Unit* lanceur = bot;
         if (d->ultGeant)
-            bot->CallForAllControlledUnits([&](Unit* u) { if (u && u->IsAlive() && u->GetEntry() == 990545) lanceur = u; }, CONTROLLED_GUARDIANS);
+            bot->CallForAllControlledUnits([&](Unit* u) { if (u && u->IsAlive() && u->IsInWorld() && u->GetEntry() == 990545) lanceur = u; }, CONTROLLED_GUARDIANS);
         a.ultime = now;
         lanceur->CastSpell(cible, d->ultime, TRIGGERED_OLD_TRIGGERED, nullptr, nullptr, bot->GetObjectGuid());
         for (uint32 i = 0; i < d->nUltExtra; ++i)
