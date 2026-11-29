@@ -1141,6 +1141,22 @@ namespace cmangos_module
             Ultime(bot, maitre, a);
         if (bot->IsAlive())
             IASecours(bot, maitre, a);
+        // après un combat : resté planté (point de repli, poursuite finie) -> il reprend le suivi du joueur (sauf ordre « reste »)
+        if (bot->IsAlive() && !bot->IsInCombat() && !maitre->IsInCombat() && maitre->IsInMap(bot) && !bot->IsMounted() &&
+            !bot->IsBeingTeleported() && !bot->IsNonMeleeSpellCasted(false) && !bot->IsWithinDistInMap(maitre, 10.0f) &&
+            bot->GetMotionMaster()->GetCurrentMovementGeneratorType() != FOLLOW_MOTION_TYPE &&
+            (!bot->GetPlayerbotAI() || !bot->GetPlayerbotAI()->HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT)))
+        {
+            if (++a.planteTours >= 3)                      // 3 s sans suivre
+            {
+                a.planteTours = 0;
+                bot->AttackStop();
+                bot->GetMotionMaster()->Clear();
+                bot->GetMotionMaster()->MoveFollow(maitre, 2.0f, float(M_PI) * 0.5f + float(a.cpg % 6) * 0.5f);
+            }
+        }
+        else
+            a.planteTours = 0;
         // diagnostic : état du compagnon en combat, toutes les 15 s, dans le journal du serveur
         if (bot->IsInCombat())
         {
@@ -1280,6 +1296,7 @@ namespace cmangos_module
         {
             if (bot->IsInCombat() || bot->IsNonMeleeSpellCasted(false))
                 return;
+
             for (uint32 i = 0; i < d->nSorts; ++i)
             {
                 uint32 id = d->sorts[i].id;
