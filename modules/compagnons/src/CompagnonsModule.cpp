@@ -1552,12 +1552,20 @@ namespace cmangos_module
                         mun = m[1];
                         break;
                     }
-                if (mun && bot->GetItemCount(mun) < 200)
-                {
-                    ItemPosCountVec dest;
-                    if (bot->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, mun, 400) == EQUIP_ERR_OK)
+                // 2000 munitions de son niveau ; celles des autres niveaux sont retirées (place dans les sacs)
+                for (auto const* tab : { &FLECHES, &BALLES })
+                    for (auto const& m : *tab)
+                        if (m[1] != mun)
+                            if (uint32 n = bot->GetItemCount(m[1]))
+                                bot->DestroyItemCount(m[1], n, true);
+                if (mun && bot->GetItemCount(mun) < 1800)
+                    for (uint32 n = bot->GetItemCount(mun); n < 2000; n += 200)
+                    {
+                        ItemPosCountVec dest;
+                        if (bot->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, mun, 200) != EQUIP_ERR_OK)
+                            break;
                         bot->StoreNewItem(dest, mun, true);
-                }
+                    }
                 if (mun && bot->GetUInt32Value(PLAYER_AMMO_ID) != mun)
                     bot->SetAmmo(mun);
             }
