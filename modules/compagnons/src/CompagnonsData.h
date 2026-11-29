@@ -124,8 +124,8 @@ namespace compagnons_data
     static const uint32_t A_GORNEK[] = { 1002072, 1002073, 1002074, 1002075, 1002076, 1002077, 1002078, 1002079, 1002080, 1002081, 1002082, 1002083 };
     static const uint8_t G_GORNEK[] = { 6 };
     static const uint32_t W_GORNEK[] = { 0 };
-    static const Sort S_GRULL[] = { {883, 10}, {62606, 26}, {62588, 38}, {62589, 46}, {62590, 54}, {62591, 60}, {62617, 58} };
-    static const uint32_t P_GRULL[] = { 883, 62606, 62588, 62617 };
+    static const Sort S_GRULL[] = { {62605, 12}, {62606, 26}, {62588, 38}, {62589, 46}, {62590, 54}, {62591, 60}, {62617, 58} };
+    static const uint32_t P_GRULL[] = { 62605, 62606, 62588, 62617 };
     static const uint32_t K_GRULL[] = { 0 };
     static const Talent T_GRULL[] = { {1, "Lien bestial", 1, {{1, 0, 1, 1}, {0, 0, 0, 0}, {0, 0, 0, 0}}}, {1, "Crocs acérés", 1, {{1, 7, 1, 1}, {0, 0, 0, 0}, {0, 0, 0, 0}}}, {2, "Familier robuste", 1, {{1, 2, 1, 1}, {0, 0, 0, 0}, {0, 0, 0, 0}}}, {2, "Fauve des plaines", 1, {{2, 46080, 0, 500}, {0, 0, 0, 0}, {0, 0, 0, 0}}}, {3, "Cri de meute", 1, {{2, 46081, 0, 2}, {0, 0, 0, 0}, {0, 0, 0, 0}}}, {3, "Pelage épais", 1, {{1, 5, 1, 1}, {0, 0, 0, 0}, {0, 0, 0, 0}}}, {4, "Furie partagée", 1, {{1, 15, 1, 1}, {0, 0, 0, 0}, {0, 0, 0, 0}}}, {4, "Ordre prolongé", 1, {{2, 46082, 0, 500}, {0, 0, 0, 0}, {0, 0, 0, 0}}}, {5, "Instinct de Mulgore", 1, {{1, 0, 1, 1}, {0, 0, 0, 0}, {0, 0, 0, 0}}}, {5, "Esprit de meute", 1, {{3, 4, 0, 1}, {0, 0, 0, 0}, {0, 0, 0, 0}}} };
     static const uint32_t U_GRULL[] = { 46084 };

@@ -1314,16 +1314,25 @@ namespace cmangos_module
                 SpellEntry const* sp = sSpellTemplate.LookupEntry<SpellEntry>(id);
                 if (!sp || d->sorts[i].niveau > L || !bot->HasSpell(id) || IsPassiveSpell(sp) || !bot->IsSpellReady(*sp))
                     continue;
-                bool soin = false, aura = false, familier = false;
+                bool soin = false, aura = false, familier = false, invocation = false;
                 for (int e = 0; e < 3; ++e)
                 {
                     soin |= sp->Effect[e] == SPELL_EFFECT_HEAL || (sp->Effect[e] == SPELL_EFFECT_APPLY_AURA && sp->EffectApplyAuraName[e] == SPELL_AURA_PERIODIC_HEAL);
                     aura |= sp->Effect[e] == SPELL_EFFECT_APPLY_AURA;
                     familier |= sp->Effect[e] == SPELL_EFFECT_SUMMON_PET;
+                    invocation |= sp->Effect[e] == SPELL_EFFECT_SUMMON || sp->Effect[e] == SPELL_EFFECT_SUMMON_WILD ||
+                                  sp->Effect[e] == SPELL_EFFECT_SUMMON_GUARDIAN || sp->Effect[e] == SPELL_EFFECT_SUMMON_DEMON;
                 }
                 if (familier)
                 {
                     if (passe == 1 && !bot->GetPet() && Lancer(bot, bot, id, a))
+                        return;
+                    continue;
+                }
+                // invocation de combat (bêtes du Sniper, tourelle...) : lancée en combat dès qu'elle est prête
+                if (invocation)
+                {
+                    if (passe == 1 && Lancer(bot, bot, id, a))
                         return;
                     continue;
                 }

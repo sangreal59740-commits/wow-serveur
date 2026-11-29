@@ -512,6 +512,8 @@ for i, d in enumerate(DEFS):
     c['role_txt'] = doc['role']
     noms = d.get('sorts') or [n for n, _ in doc['res']]
     c['sorts_ids'] = [(n, resolve(c['cls'], n)) for n in noms]
+    # Sniper : « Appel animal » trouvé comme l'Appel du familier du chasseur (883, il faut un familier dompté) -> Sanglier du Sniper
+    c['sorts_ids'] = [(n, 62605 if (c['cls'] == 10 and sid == 883) else sid) for n, sid in c['sorts_ids']]
     c['extra'] = d.get('extra', [])
     # sorts autorisés : tous les rangs, plus les versions corrompues (spé Corrompu)
     allowed = []

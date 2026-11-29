@@ -45,6 +45,11 @@ local origScan = parser.ScanName
 parser.ScanName = function(self, name)
 	local r = origScan(self, name)
 	if r == "PLAYER" or r == "PET" then return r end
+	-- 6e membre du groupe (compagnon que le jeu ne montre pas dans le groupe) : compté comme un joueur
+	if name and CPG_S6Nom and name == CPG_S6Nom then
+		ShaguDPS.data["classes"][name] = CPG_S6Classe or "__other__"
+		return "PLAYER"
+	end
 	if name then
 		local owner = Proprietaire(name)
 		if owner then

@@ -1519,6 +1519,8 @@ function CPG_Sixieme(reste)
 	end
 	s6Nom, s6Vu = nom, GetTime()
 	CPG_S6Nom = affiche
+	local JETONS = { "WARRIOR", "PALADIN", "HUNTER", "ROGUE", "PRIEST", nil, "SHAMAN", "MAGE", "WARLOCK", nil, "DRUID" }
+	CPG_S6Classe = JETONS[tonumber(classe) or 0] or "__other__"
 	pv, pvmax, pw, pwmax, et = tonumber(pv), tonumber(pvmax), tonumber(pw), tonumber(pwmax), tonumber(et)
 	if pvmax < 1 then pvmax = 1 end
 	if pwmax < 1 then pwmax = 1 end
