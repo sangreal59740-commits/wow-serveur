@@ -72,6 +72,9 @@ namespace cmangos_module
         bool OnFillLoot(Loot* loot, Player* owner) override;
         void OnGiveLevel(Player* player, uint32 level) override;
         bool OnPreInviteMember(Group* group, Player* player, Player* recipient) override;
+        void OnRemoveMember(Group* group, Player* player, uint8 method) override;
+        void RetirerPierres(Player* p);
+        std::unordered_set<uint32> pierresARetirer;   // joueurs qui ont utilisé une ancienne pierre
 
         const char* GetChatCommandPrefix() const override { return "cpg"; }
         std::vector<ModuleChatCommand>* GetCommandTable() override;

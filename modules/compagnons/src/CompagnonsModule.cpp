@@ -300,8 +300,24 @@ namespace cmangos_module
                 continue;
             wstrToLower(w);
             if (w == cherche)
-                return sObjectMgr.GetPlayer(ObjectGuid(HIGHGUID_PLAYER, a.bot));
+                if (Player* b = sObjectMgr.GetPlayer(ObjectGuid(HIGHGUID_PLAYER, a.bot)))
+                    return b;
         }
+        // secours : compagnon du groupe du joueur (même s'il n'est plus suivi comme actif)
+        if (Group const* g = emetteur->GetGroup())
+            for (auto const& m : g->GetMemberSlots())
+            {
+                if (!botCpg.count(m.guid.GetCounter()))
+                    continue;
+                const char* n = NomAffiche(m.guid.GetCounter());
+                std::wstring w;
+                if (!n || !Utf8toWStr(n, w))
+                    continue;
+                wstrToLower(w);
+                if (w == cherche)
+                    if (Player* b = sObjectMgr.GetPlayer(m.guid))
+                        return b;
+            }
         return nullptr;
     }
 
@@ -610,6 +626,8 @@ namespace cmangos_module
         a.attente = nouveau ? 3000 : 300;
         actifs.push_back(a);
         Dire(proprio, d->nom + std::string(" arrive."));
+        EnvoyerListe(proprio);
+        EnvoyerFiche(proprio, cpg);
     }
 
     void CompagnonsModule::Renvoyer(uint32 proprio, uint32 cpg, bool message)
@@ -639,6 +657,11 @@ namespace cmangos_module
         }
         if (message && maitre)
             Dire(maitre, Nom(Def(cpg)) + " rentre chez lui.");
+        if (maitre && maitre->GetSession())
+        {
+            EnvoyerListe(maitre);
+            EnvoyerFiche(maitre, cpg);
+        }
     }
 
     bool CompagnonsModule::OnUseItem(Player* player, Item* item)
@@ -651,13 +674,26 @@ namespace cmangos_module
         for (uint32 i = 0; i < COMPAGNONS_N; ++i)
             if (COMPAGNONS[i].pierre == e)
             {
-                if (player->IsInCombat())
-                    Dire(player, "Impossible en combat.");
-                else
-                    Invoquer(player, COMPAGNONS[i].id);
+                // les pierres ne servent plus : tout passe par l'onglet Compagnons (retirées au prochain passage)
+                {
+                    std::lock_guard<std::recursive_mutex> l(lock);
+                    pierresARetirer.insert(player->GetGUIDLow());
+                }
+                Dire(player, "Les pierres de compagnon ont disparu : invoque et renvoie tes compagnons depuis l'onglet Compagnons.");
                 return true;
             }
         return false;
+    }
+
+    // anciennes pierres de compagnon : retirées des sacs et de la banque
+    void CompagnonsModule::RetirerPierres(Player* p)
+    {
+        if (!p || EstBot(p))
+            return;
+        for (uint32 i = 0; i < COMPAGNONS_N; ++i)
+            if (uint32 pierre = COMPAGNONS[i].pierre)
+                if (uint32 n = p->GetItemCount(pierre, true))
+                    p->DestroyItemCount(pierre, n, true, false, true);
     }
 
     void CompagnonsModule::OnLogOut(Player* player)
@@ -732,15 +768,7 @@ namespace cmangos_module
         CpgPossession po;
         po.cpg = CPG_OFFERT;
         possessions[g].push_back(po);
-        MailDraft draft(std::string("Cadeau : ") + d->nom, std::string("Bravo pour ton niveau 10 ! ") + d->nom +
-                        " te rejoint gratuitement. Utilise sa pierre pour l'appeler à tes côtés (ou ouvre l'onglet Compagnons).");
-        if (Item* it = Item::CreateItem(d->pierre, 1, p))
-        {
-            it->SaveToDB();
-            draft.AddItem(it);
-        }
-        draft.SendMailTo(MailReceiver(p, p->GetObjectGuid()), MailSender(MAIL_NORMAL, uint32(0), MAIL_STATIONERY_GM));
-        Dire(p, std::string("|cff00ff00Niveau 10 : ") + d->nom + " te rejoint gratuitement ! Sa pierre t'attend dans ta boîte aux lettres.|r");
+        Dire(p, std::string("|cff00ff00Niveau 10 : ") + d->nom + " te rejoint gratuitement ! Appelle-le depuis l'onglet Compagnons.|r");
         EnvoyerListe(p);
     }
 
@@ -761,6 +789,28 @@ namespace cmangos_module
             break;
         }
         return false;
+    }
+
+    // compagnon exclu du groupe, ou joueur qui quitte le groupe : renvoyé(s) comme par le bouton Renvoyer
+    void CompagnonsModule::OnRemoveMember(Group* /*group*/, Player* player, uint8 /*method*/)
+    {
+        if (!player)
+            return;
+        std::lock_guard<std::recursive_mutex> l(lock);
+        uint32 g = player->GetGUIDLow();
+        bool bot = botCpg.count(g) != 0;
+        for (auto& a : actifs)
+        {
+            if (!a.groupe || (bot ? a.bot != g : a.proprio != g))
+                continue;
+            // déconnexions (joueur ou bot) : pas un renvoi, ils reviennent à la prochaine connexion
+            Player* maitre = sObjectMgr.GetPlayer(ObjectGuid(HIGHGUID_PLAYER, a.proprio));
+            if (!maitre || !maitre->IsInWorld() || !maitre->GetSession() || maitre->GetSession()->isLogingOut())
+                continue;
+            if (player->GetSession() && player->GetSession()->isLogingOut())
+                continue;
+            a.renvoi = true;
+        }
     }
 
     // 6e membre : le jeu ne l'affiche pas, l'addon le montre (H nom|nom affiché|PV|PV max|puissance|max|type|classe|état)
@@ -883,6 +933,7 @@ namespace cmangos_module
             rappel = 0;
             std::vector<std::pair<uint32, uint32>> aRappeler;
             std::vector<uint32> aOffrir;
+            std::vector<uint32> aNettoyer;
             {
                 HashMapHolder<Player>::ReadGuard g(HashMapHolder<Player>::GetLock());
                 for (auto const& kv : HashMapHolder<Player>::GetContainer())
@@ -897,12 +948,18 @@ namespace cmangos_module
                     {
                         // chargement paresseux : un compte est fait une fois par connexion
                         Charger(g2);
+                        aNettoyer.push_back(g2);
                         for (auto const& po : possessions[g2])
                             if (po.actif)
                                 aRappeler.emplace_back(g2, po.cpg);
                     }
                 }
             }
+            aNettoyer.insert(aNettoyer.end(), pierresARetirer.begin(), pierresARetirer.end());
+            pierresARetirer.clear();
+            for (uint32 g2 : aNettoyer)
+                if (Player* p = sObjectMgr.GetPlayer(ObjectGuid(HIGHGUID_PLAYER, g2)))
+                    RetirerPierres(p);
             for (uint32 g2 : aOffrir)
                 if (Player* p = sObjectMgr.GetPlayer(ObjectGuid(HIGHGUID_PLAYER, g2)))
                     Offrir(p);
@@ -966,6 +1023,7 @@ namespace cmangos_module
                 {
                     Dire(maitre, Nom(Def(a.cpg)) + " n'a pas pu se connecter.");
                     it = actifs.erase(it);
+                    EnvoyerListe(maitre);
                 }
                 else
                     ++it;
@@ -1816,13 +1874,8 @@ namespace cmangos_module
             }
             ObjectGuid og(HIGHGUID_PLAYER, guid);
             Player* pl = sObjectMgr.GetPlayer(og);
-            MailDraft draft(std::string("Boutique : ") + d->nom, std::string("Merci pour ton soutien ! Voici la pierre de ") + d->nom +
-                            ". Utilise-la pour l'appeler à tes côtés (ou ouvre l'onglet Compagnons).");
-            if (Item* it = Item::CreateItem(d->pierre, 1, pl))
-            {
-                it->SaveToDB();
-                draft.AddItem(it);
-            }
+            MailDraft draft(std::string("Boutique : ") + d->nom, std::string("Merci pour ton soutien ! ") + d->nom +
+                            " te rejoint. Appelle-le depuis l'onglet Compagnons.");
             draft.SendMailTo(MailReceiver(pl, og), MailSender(MAIL_NORMAL, uint32(0), MAIL_STATIONERY_GM));
             if (pl)
                 EnvoyerListe(pl);

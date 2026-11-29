@@ -877,7 +877,7 @@ function Compagnons_MajFiche()
 		F.statLignes[i][1]:SetText("")
 		F.statLignes[i][2]:SetText("")
 	end
-	local actif = g.actif or etat.actifs[id]
+	local actif = etat.actifs[id]
 	F.invoquer.t:SetText(actif and "RENVOYER" or "INVOQUER")
 	-- talents
 	local rangs = f.rangs or {}
@@ -1402,34 +1402,82 @@ end)
 -- ------------------------------------------------------------------ groupe de 6 : cadre du 6e membre
 -- Le jeu n'affiche que 4 coéquipiers ; le serveur envoie chaque seconde le membre en trop (H nom|nom affiché|PV|PV max|puissance|max|type|classe|état).
 local S6 = CreateFrame("Button", "CompagnonsSixieme", UIParent)
-S6:SetWidth(150)
-S6:SetHeight(38)
-S6:SetBackdrop({ bgFile = "Interface\\Tooltips\\UI-Tooltip-Background", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
-	tile = true, tileSize = 16, edgeSize = 12, insets = { left = 3, right = 3, top = 3, bottom = 3 } })
-S6:SetBackdropColor(0, 0, 0, 0.7)
+-- même dessin que les cadres de groupe du jeu (PartyMemberFrame) : portrait rond, cadre, nom, barres de vie et de puissance
+S6:SetWidth(128)
+S6:SetHeight(53)
+S6:SetFrameStrata("LOW")
 S6:SetMovable(true)
 S6:RegisterForDrag("LeftButton")
 S6:RegisterForClicks("LeftButtonUp")
 S6:Hide()
-S6.nom = S6:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-S6.nom:SetPoint("TOPLEFT", S6, "TOPLEFT", 7, -5)
-S6.nom:SetWidth(136)
+S6.portrait = S6:CreateTexture(nil, "BACKGROUND")
+S6.portrait:SetWidth(37)
+S6.portrait:SetHeight(37)
+S6.portrait:SetPoint("TOPLEFT", S6, "TOPLEFT", 7, -6)
+S6.cadre = S6:CreateTexture(nil, "BORDER")
+S6.cadre:SetTexture("Interface\\TargetingFrame\\UI-PartyFrame")
+S6.cadre:SetWidth(128)
+S6.cadre:SetHeight(64)
+S6.cadre:SetPoint("TOPLEFT", S6, "TOPLEFT", 0, -2)
+S6.nom = S6:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
+S6.nom:SetPoint("BOTTOMLEFT", S6, "TOPLEFT", 46, -11)
+S6.nom:SetWidth(85)
+S6.nom:SetHeight(12)
 S6.nom:SetJustifyH("LEFT")
 local function Barre(y, r, g, b)
 	local f = CreateFrame("StatusBar", nil, S6)
 	f:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
 	f:SetStatusBarColor(r, g, b)
-	f:SetWidth(136)
-	f:SetHeight(y == 1 and 9 or 6)
-	f:SetPoint("TOPLEFT", S6, "TOPLEFT", 7, y == 1 and -17 or -27)
+	f:SetWidth(70)
+	f:SetHeight(8)
+	f:SetPoint("TOPLEFT", S6, "TOPLEFT", 47, y == 1 and -12 or -20)
 	f:SetMinMaxValues(0, 1)
+	f:SetFrameLevel(S6:GetFrameLevel() - 1 > 0 and S6:GetFrameLevel() - 1 or 0)
 	f.t = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+	f.t:SetFont(STANDARD_TEXT_FONT, 9, "OUTLINE")
 	f.t:SetPoint("CENTER", f, "CENTER", 0, 0)
 	return f
 end
-S6.pv = Barre(1, 0, 0.8, 0)
+S6.pv = Barre(1, 0, 1, 0)
 S6.pm = Barre(2, 0, 0, 1)
-S6.pv.t:SetFont(STANDARD_TEXT_FONT, 8)
+-- le cadre doré passe au-dessus des barres, comme dans l'original
+S6.dessus = CreateFrame("Frame", nil, S6)
+S6.dessus:SetAllPoints(S6)
+S6.dessus:SetFrameLevel(S6:GetFrameLevel() + 2)
+S6.cadre:SetParent(S6.dessus)
+S6.nom:SetParent(S6.dessus)
+S6.pv.t:SetParent(S6.dessus)
+S6.pm.t:SetParent(S6.dessus)
+S6.pv.t:SetDrawLayer("OVERLAY")
+S6.pm.t:SetDrawLayer("OVERLAY")
+-- portrait : celui du personnage dès qu'on le voit (cible, survol...), sinon l'icône de sa classe
+local CLASSE_ICONE = {
+	[1] = { 0, 0.25, 0, 0.25 }, [2] = { 0, 0.25, 0.5, 0.75 }, [3] = { 0, 0.25, 0.25, 0.5 }, [4] = { 0.49609375, 0.7421875, 0, 0.25 },
+	[5] = { 0.49609375, 0.7421875, 0.25, 0.5 }, [6] = { 0.7421875, 0.98828125, 0.25, 0.5 }, [7] = { 0.25, 0.49609375, 0.25, 0.5 },
+	[8] = { 0.25, 0.49609375, 0, 0.25 }, [9] = { 0.7421875, 0.98828125, 0.25, 0.5 }, [10] = { 0, 0.25, 0.25, 0.5 },
+	[11] = { 0.7421875, 0.98828125, 0, 0.25 }, [12] = { 0.7421875, 0.98828125, 0, 0.25 }, [13] = { 0.49609375, 0.7421875, 0, 0.25 },
+	[14] = { 0, 0.25, 0, 0.25 } }
+local s6Portrait = nil
+local function PortraitSixieme(nom, affiche, classe)
+	local unites = { "target", "mouseover", "targettarget", "party1target", "party2target", "party3target", "party4target" }
+	for i = 1, 7 do
+		local u = unites[i]
+		if UnitExists(u) then
+			local n = UnitName(u)
+			if n == nom or n == affiche then
+				SetPortraitTexture(S6.portrait, u)
+				S6.portrait:SetTexCoord(0, 1, 0, 1)
+				s6Portrait = nom
+				return
+			end
+		end
+	end
+	if s6Portrait ~= nom then
+		local c = CLASSE_ICONE[classe] or CLASSE_ICONE[1]
+		S6.portrait:SetTexture("Interface\\Glues\\CharacterCreate\\UI-CharacterCreate-Classes")
+		S6.portrait:SetTexCoord(c[1], c[2], c[3], c[4])
+	end
+end
 local COUL_PUISSANCE = { [0] = { 0, 0, 1 }, { 1, 0, 0 }, { 1, 0.5, 0.25 }, { 1, 1, 0 } }
 local ETATS = { [1] = "Mort", [2] = "Hors ligne", [3] = "Loin" }
 local s6Vu, s6Nom = 0, nil
@@ -1437,7 +1485,7 @@ local s6Vu, s6Nom = 0, nil
 local function PlacerSixieme()
 	S6:ClearAllPoints()
 	if PartyMemberFrame4 then
-		S6:SetPoint("TOPLEFT", PartyMemberFrame4, "BOTTOMLEFT", 0, -12)
+		S6:SetPoint("TOPLEFT", PartyMemberFrame4, "BOTTOMLEFT", 0, -10)
 	else
 		S6:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 20, -420)
 	end
@@ -1475,6 +1523,7 @@ function CPG_Sixieme(reste)
 	if pvmax < 1 then pvmax = 1 end
 	if pwmax < 1 then pwmax = 1 end
 	S6.nom:SetText(affiche)
+	PortraitSixieme(nom, affiche, tonumber(classe))
 	S6.pv:SetMinMaxValues(0, pvmax)
 	S6.pv:SetValue(pv)
 	S6.pm:SetMinMaxValues(0, pwmax)
@@ -1483,10 +1532,14 @@ function CPG_Sixieme(reste)
 	S6.pm:SetStatusBarColor(c[1], c[2], c[3])
 	if ETATS[et] then
 		S6.pv.t:SetText(ETATS[et])
+		S6.pm.t:SetText("")
 		S6.nom:SetTextColor(0.5, 0.5, 0.5)
+		S6.portrait:SetVertexColor(0.5, 0.5, 0.5)
 	else
 		S6.pv.t:SetText(pv .. " / " .. pvmax)
+		S6.pm.t:SetText(pw .. " / " .. pwmax)
 		S6.nom:SetTextColor(1, 0.82, 0)
+		S6.portrait:SetVertexColor(1, 1, 1)
 	end
 	if not S6:IsVisible() then S6:Show() end
 end

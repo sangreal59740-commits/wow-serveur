@@ -10,12 +10,31 @@
  #include "Anticheat/Anticheat.hpp"
  
  #ifdef ENABLE_PLAYERBOTS
-@@ -256,6 +259,8 @@
+@@ -256,6 +259,27 @@
              }
  
              Player* player = sObjectMgr.GetPlayer(to.c_str());
++            bool compagnon = false;
 +            if (!player && gCpgParNom)          // [serveur] compagnon chuchoté par son nom affiché (addon Mangosbot...)
++            {
 +                player = gCpgParNom(GetPlayer(), to);
++                compagnon = player != nullptr;
++            }
++            if (!player && msg.find("BOT\t") == 0)
++                break;                          // [serveur] requête d'addon vers un bot absent : pas de message d'erreur
++#ifdef ENABLE_PLAYERBOTS
++            if (compagnon)
++            {
++                // [serveur] compagnon : la commande va directement à son IA (pas de contrôle de faction ni de sécurité)
++                if (player->GetPlayerbotAI())
++                    player->GetPlayerbotAI()->HandleCommand(type, msg, *GetPlayer(), lang);
++                GetPlayer()->m_speakTime = 0;
++                GetPlayer()->m_speakCount = 0;
++                if (msg.find("BOT\t") != 0)
++                    GetPlayer()->Whisper(msg, lang, player->GetObjectGuid());
++                break;
++            }
++#endif
  
              std::pair<bool, bool> hookresult = sTicketMgr.HookGMTicketWhisper(GetPlayer(), to, player, msg, (lang == LANG_ADDON));
  
