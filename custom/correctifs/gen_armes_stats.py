@@ -38,6 +38,10 @@ for m in re.finditer(r'^\s+\{ (\d+), "(\w+)", "[^"]*", (\d+), (\d+), (\d+), (\d+
 assert suivant < 1003000
 sql.append("DROP TEMPORARY TABLE tmp_arme;")
 sql.append("SELECT 'Armes des compagnons' AS etape, COUNT(*) AS nb FROM item_template WHERE entry BETWEEN 1002000 AND 1002999;")
+# armes à distance : portée normale et type de munition (les modèles « Monster - » ont 0 et 0)
+sql.append("UPDATE item_template SET RangedModRange = 100 WHERE entry BETWEEN 1001000 AND 1002999 AND class = 2 AND InventoryType IN (15, 25, 26);")
+sql.append("UPDATE item_template SET ammo_type = 3 WHERE entry BETWEEN 1001000 AND 1002999 AND class = 2 AND subclass = 3;")
+sql.append("UPDATE item_template SET ammo_type = 2 WHERE entry BETWEEN 1001000 AND 1002999 AND class = 2 AND subclass IN (2, 18);")
 open(chemin_sql, 'w', encoding='utf-8').write("\n".join(sql) + "\n")
 open(chemin_h, 'w', encoding='utf-8').write(h)
 print(suivant - 1002000, "armes")

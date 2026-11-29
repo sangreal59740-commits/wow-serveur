@@ -27,6 +27,7 @@
 #include "playerbot/playerbot.h"
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/PlayerbotMgr.h"
+#include "playerbot/PlayerbotFactory.h"
 
 #include <openssl/crypto.h>
 
@@ -1100,6 +1101,24 @@ namespace cmangos_module
             bot->setFaction(maitre->GetUInt32Value(UNIT_FIELD_FACTIONTEMPLATE));
         Auras(bot, maitre, *p, a);
         Groupe(bot, maitre, a);
+        // chasseur : un familier, toujours (appelé s'il en a un, sinon un nouveau dompté pour lui)
+        if (bot->getClass() == CLASS_HUNTER && bot->IsAlive() && !bot->GetPet() && !bot->IsInCombat() && !bot->IsMounted())
+        {
+            time_t t = time(nullptr);
+            if (t - a.familierEssai >= 20)
+            {
+                a.familierEssai = t;
+                if (!bot->HasSpell(883))
+                    bot->learnSpell(883, false);
+                if (bot->CastSpell(bot, 883, TRIGGERED_OLD_TRIGGERED) != SPELL_CAST_OK)
+                {
+                    PlayerbotFactory f(bot, bot->GetLevel());
+                    f.InitPet();
+                    if (Pet* pet = bot->GetPet())
+                        sLog.outString("Compagnons : %s reçoit le familier %s", bot->GetName(), pet->GetName());
+                }
+            }
+        }
         // loin du joueur (autre carte, plus de 80 m) : téléporté à côté de lui
         if (bot->IsAlive() && (bot->GetMapId() != maitre->GetMapId() || (!bot->IsInCombat() && bot->GetDistance(maitre) > 80.0f)))
             bot->TeleportTo(maitre->GetMapId(), maitre->GetPositionX(), maitre->GetPositionY(), maitre->GetPositionZ(), maitre->GetOrientation());
@@ -1141,11 +1160,12 @@ namespace cmangos_module
                 Item* oh = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND);
                 Item* rg = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED);
                 Unit* vic = bot->GetVictim();
-                sLog.outString("Compagnons diag : %s (classe %u, onglet %u, rôle %u, IA %s) niveau %u, puissance %u/%u, armes %u/%u/%u, sorts %u/%u, cible %s, lancement %s",
+                sLog.outString("Compagnons diag : %s (classe %u, onglet %u, rôle %u, IA %s) niveau %u, puissance %u/%u, armes %u/%u/%u, sorts %u/%u, munitions %u x%u, familier %s, cible %s, lancement %s",
                                bot->GetName(), bot->getClass(), d->tab, d->role, (ClasseSansIA(d->cls) || d->tab == 3) ? "module" : "playerbot",
                                bot->GetLevel(), bot->GetPower(bot->GetPowerType()), bot->GetMaxPower(bot->GetPowerType()),
                                mh ? mh->GetEntry() : 0, oh ? oh->GetEntry() : 0, rg ? rg->GetEntry() : 0, connus, prevus,
-                               vic ? vic->GetName() : "-", bot->IsNonMeleeSpellCasted(false) ? "oui" : "non");
+                               bot->GetUInt32Value(PLAYER_AMMO_ID), bot->GetUInt32Value(PLAYER_AMMO_ID) ? bot->GetItemCount(bot->GetUInt32Value(PLAYER_AMMO_ID)) : 0,
+                               bot->GetPet() ? bot->GetPet()->GetName() : "-", vic ? vic->GetName() : "-", bot->IsNonMeleeSpellCasted(false) ? "oui" : "non");
             }
         }
     }
@@ -1273,9 +1293,25 @@ namespace cmangos_module
         {
             if ((bot->GetDistance(v) > 30.0f || !bot->IsWithinLOSInMap(v)) && !bot->IsNonMeleeSpellCasted(false))
                 bot->GetMotionMaster()->MoveChase(v, 20.0f);
-            if (bot->HasSpell(75) && bot->GetWeaponForAttack(RANGED_ATTACK, true, true) && !bot->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL)
-                && bot->GetDistance(v) > 8.0f)
-                Lancer(bot, v, 75, a);
+            bool tireur = bot->HasSpell(75) && bot->GetWeaponForAttack(RANGED_ATTACK, true, true);
+            if (tireur && bot->GetDistance(v) > 8.0f)
+            {
+                if (!bot->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL))
+                    Lancer(bot, v, 75, a);
+            }
+            else if (tireur && v->GetVictim() && v->GetVictim() != bot && !bot->IsNonMeleeSpellCasted(false))
+            {
+                // trop près pour tirer et le monstre tape quelqu'un d'autre : il recule à 15 m pour reprendre le tir
+                float ang = v->GetAngle(bot);
+                float x = v->GetPositionX() + 15.0f * std::cos(ang), y = v->GetPositionY() + 15.0f * std::sin(ang), z = bot->GetPositionZ();
+                bot->UpdateGroundPositionZ(x, y, z);
+                if (bot->IsWithinLOS(x, y, z + 2.0f))
+                    bot->GetMotionMaster()->MovePoint(0, x, y, z);
+                else if (bot->GetVictim() == v)
+                    bot->Attack(v, true);
+            }
+            else if (bot->CanReachWithMeleeAttack(v))
+                bot->Attack(v, true);                   // collé à un monstre qui le frappe : il se défend au corps à corps
         }
         // familier et invocations : même cible
         bot->CallForAllControlledUnits([v](Unit* u)

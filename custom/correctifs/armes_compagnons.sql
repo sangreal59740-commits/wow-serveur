@@ -1444,3 +1444,6 @@ UPDATE tmp_arme SET entry=1002479, Flags=0, maxcount=0, stat_type1=7, stat_value
 INSERT INTO item_template SELECT * FROM tmp_arme; DELETE FROM tmp_arme;
 DROP TEMPORARY TABLE tmp_arme;
 SELECT 'Armes des compagnons' AS etape, COUNT(*) AS nb FROM item_template WHERE entry BETWEEN 1002000 AND 1002999;
+UPDATE item_template SET RangedModRange = 100 WHERE entry BETWEEN 1001000 AND 1002999 AND class = 2 AND InventoryType IN (15, 25, 26);
+UPDATE item_template SET ammo_type = 3 WHERE entry BETWEEN 1001000 AND 1002999 AND class = 2 AND subclass = 3;
+UPDATE item_template SET ammo_type = 2 WHERE entry BETWEEN 1001000 AND 1002999 AND class = 2 AND subclass IN (2, 18);

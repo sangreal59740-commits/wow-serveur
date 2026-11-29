@@ -54,7 +54,8 @@ namespace cmangos_module
         time_t ultime = 0;           // dernier ultime
         time_t buffFin = 0;          // fin du bonus de l'ultime géré par le module
         std::unordered_map<uint32, uint32> echecs;
-        time_t diag = 0;                     // diagnostic : dernier état noté   // diagnostic : dernier échec noté par sort
+        time_t diag = 0;
+        time_t familierEssai = 0;            // chasseur : dernier essai d'appel ou de création du familier                     // diagnostic : dernier état noté   // diagnostic : dernier échec noté par sort
         std::vector<uint32> sortsArtefacts;   // effets « Équipé » des artefacts posés sur le compagnon
     };
 
