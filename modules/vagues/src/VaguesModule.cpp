@@ -1030,6 +1030,31 @@ namespace cmangos_module
     static std::mutex piloteLock;
     static std::unordered_map<uint32, time_t> dernierPull, dernierReset, dernierDepart;
     static std::set<uint32> pullAutoOff;            // joueurs qui ont coupé le pull automatique de leur tank
+    struct Assist { ObjectGuid cible, tank; time_t fin; };
+    static std::unordered_map<uint32, Assist> assists;   // bot du groupe -> monstre pullé par son tank, à attaquer
+
+    // tank : rôle imposé (compagnon, classe custom, 4e spé) d'abord, sinon le rôle de playerbot
+    static bool EstTank(Player* m)
+    {
+        int c = gRoleCustom ? gRoleCustom(m) : -1;
+        if (c >= 0)
+            return c == 0;
+        return (AiFactory::GetPlayerRoles(m) & BOT_ROLE_TANK) != 0;
+    }
+
+    // le reste du groupe (bots) suit le pull du tank
+    static void Assister(Player* tank, Unit* cible)
+    {
+        Group* grp = tank->GetGroup();
+        if (!grp)
+            return;
+        time_t fin = time(nullptr) + 20;
+        std::lock_guard<std::mutex> g(piloteLock);
+        for (GroupReference* ref = grp->GetFirstMember(); ref; ref = ref->next())
+            if (Player* m = ref->getSource())
+                if (m != tank && m->GetPlayerbotAI())
+                    assists[m->GetGUIDLow()] = { cible->GetObjectGuid(), tank->GetObjectGuid(), fin };
+    }
     static std::unordered_map<uint32, uint32> niveauCompagnon;
 
     static uint32 PctMana(Player* p)
@@ -1169,14 +1194,16 @@ namespace cmangos_module
         if (!ai || !cible)
             return false;
         tank->SetSelectionGuid(cible->GetObjectGuid());
-        if (tank->IsWithinDistInMap(cible, 30.0f) && tank->IsWithinLOSInMap(cible))
+        // à 40 m : le monstre vient sur le tank même sans ligne de vue (grottes, coins) ; sort de pull seulement s'il le voit à 30 m
+        if (tank->IsWithinDistInMap(cible, 40.0f))
         {
             {
                 std::lock_guard<std::mutex> g(piloteLock);
                 pullEnCours.erase(tank->GetGUIDLow());
             }
             tank->SetFacingToObject(cible);
-            SortDePull(tank, cible);
+            if (tank->IsWithinDistInMap(cible, 30.0f) && tank->IsWithinLOSInMap(cible))
+                SortDePull(tank, cible);
             // dans tous les cas le monstre (et son pack) vient sur le tank, même sans sort de pull
             if (cible->GetTypeId() == TYPEID_UNIT)
             {
@@ -1186,6 +1213,7 @@ namespace cmangos_module
                 c->AddThreat(tank, 10.0f);
             }
             tank->Attack(cible, true);
+            Assister(tank, cible);
             return true;
         }
         // trop loin : il s'approche (pull de l'IA), on finira le pull quand il sera à portée
@@ -1209,7 +1237,7 @@ namespace cmangos_module
         time_t now = time(nullptr);
         uint32 guid = p->GetGUIDLow();
         BotRoles role = AiFactory::GetPlayerRoles(p);
-        bool tank = (role & BOT_ROLE_TANK) != 0;
+        bool tank = EstTank(p);
         bool soin = !tank && (role & BOT_ROLE_HEALER) != 0;
 
         // pull commencé de loin : on le termine dès que le tank est à portée
@@ -1235,10 +1263,50 @@ namespace cmangos_module
                     std::lock_guard<std::mutex> g(piloteLock);
                     pullEnCours.erase(guid);
                 }
-                else if (p->IsWithinDistInMap(c, 30.0f))
+                else if (p->IsWithinDistInMap(c, 40.0f))
                     LancerPull(p, c, ai->GetMaster() ? ai->GetMaster() : p);
                 else
                     p->GetMotionMaster()->MovePoint(0, c->GetPositionX(), c->GetPositionY(), c->GetPositionZ());
+            }
+        }
+
+        // le tank a pullé : les autres bots du groupe attaquent le monstre dès qu'il est en combat
+        if (!tank)
+        {
+            Assist as{};
+            bool ok = false;
+            {
+                std::lock_guard<std::mutex> g(piloteLock);
+                auto it = assists.find(guid);
+                if (it != assists.end())
+                {
+                    if (now > it->second.fin)
+                        assists.erase(it);
+                    else
+                    {
+                        as = it->second;
+                        ok = true;
+                    }
+                }
+            }
+            if (ok)
+            {
+                Unit* c = p->GetMap()->GetUnit(as.cible);
+                Player* t = p->GetMap()->GetPlayer(as.tank);
+                if (!c || !c->IsAlive() || !t)
+                {
+                    std::lock_guard<std::mutex> g(piloteLock);
+                    assists.erase(guid);
+                }
+                else if (c->IsInCombat() && p->IsWithinDistInMap(c, 50.0f) && (!p->GetVictim() || !p->GetVictim()->IsAlive()))
+                {
+                    p->SetSelectionGuid(c->GetObjectGuid());
+                    t->SetSelectionGuid(c->GetObjectGuid());
+                    if (!ai->DoSpecificAction("attack my target", Event("pull", ObjectGuid(), t), true))
+                        p->Attack(c, true);
+                    std::lock_guard<std::mutex> g(piloteLock);
+                    assists.erase(guid);
+                }
             }
         }
 
@@ -1415,7 +1483,7 @@ namespace cmangos_module
         if (grp)
             for (GroupReference* ref = grp->GetFirstMember(); ref; ref = ref->next())
                 if (Player* m = ref->getSource())
-                    if (m->GetPlayerbotAI() && m->IsAlive() && m->GetMap() == joueur->GetMap() && (AiFactory::GetPlayerRoles(m) & BOT_ROLE_TANK))
+                    if (m->GetPlayerbotAI() && m->IsAlive() && m->GetMap() == joueur->GetMap() && EstTank(m))
                     {
                         tank = m;
                         break;

@@ -269,8 +269,7 @@ namespace cmangos_module
         if (it != bannieres.end())
         {
             for (uint64 g : it->second.touches)
-                if (p->GetMap())
-                    if (Unit* u = p->GetMap()->GetUnit(ObjectGuid(g)))
+                if (Unit* u = SAllie(p, g))
                         for (uint32 sid : { SG_H_GUERRE[0], SG_H_FER[0], SG_H_VENT[0], SG_H_VENT2[0] })
                             u->RemoveAurasByCasterSpell(sid, p->GetObjectGuid());
             bannieres.erase(it);

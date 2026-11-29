@@ -31,6 +31,7 @@
 #include <openssl/crypto.h>
 
 #include <algorithm>
+#include <set>
 #include <cmath>
 #include <ctime>
 #include <functional>
@@ -1131,6 +1132,26 @@ namespace cmangos_module
         return u && u->IsAlive() && bot->CanAttack(u) && u->IsInMap(bot) && bot->IsWithinDistInMap(u, 40.0f) && u->IsInCombat();
     }
 
+    // lancement d'un sort par l'IA de secours ; un échec nouveau est noté dans le journal du serveur (diagnostic)
+    static bool Lancer(Player* bot, Unit* cible, uint32 id, CpgActif& a)
+    {
+        SpellCastResult r = bot->CastSpell(cible, id, TRIGGERED_NONE);
+        if (r == SPELL_CAST_OK)
+        {
+            a.echecs.erase(id);
+            return true;
+        }
+        auto it = a.echecs.find(id);
+        if (it == a.echecs.end() || it->second != uint32(r))
+        {
+            a.echecs[id] = uint32(r);
+            sLog.outString("Compagnons diag : %s (classe %u, %s %u/%u) sort %u sur %s : échec %u", bot->GetName(), bot->getClass(),
+                           bot->GetPowerType() == POWER_ENERGY ? "énergie" : bot->GetPowerType() == POWER_RAGE ? "rage" : "mana",
+                           bot->GetPower(bot->GetPowerType()), bot->GetMaxPower(bot->GetPowerType()), id, cible ? cible->GetName() : "-", uint32(r));
+        }
+        return false;
+    }
+
     void CompagnonsModule::IASecours(Player* bot, Player* maitre, CpgActif& a)
     {
         Compagnon const* d = Def(a.cpg);
@@ -1200,7 +1221,7 @@ namespace cmangos_module
                     aura |= sp->Effect[e] == SPELL_EFFECT_APPLY_AURA && sp->EffectImplicitTargetA[e] == TARGET_UNIT_CASTER;
                 }
                 if ((familier && !bot->GetPet()) || (aura && IsPositiveSpell(sp, bot, bot) && !bot->HasAura(id) && (GetSpellDuration(sp) > 30000 || GetSpellDuration(sp) < 0)))
-                    if (bot->CastSpell(bot, id, TRIGGERED_NONE) == SPELL_CAST_OK)
+                    if (Lancer(bot, bot, id, a))
                         return;
             }
             return;
@@ -1222,7 +1243,7 @@ namespace cmangos_module
                 bot->GetMotionMaster()->MoveChase(v, 20.0f);
             if (bot->HasSpell(75) && bot->GetWeaponForAttack(RANGED_ATTACK, true, true) && !bot->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL)
                 && bot->GetDistance(v) > 8.0f)
-                bot->CastSpell(v, 75, TRIGGERED_NONE);
+                Lancer(bot, v, 75, a);
         }
         // familier et invocations : même cible
         bot->CallForAllControlledUnits([v](Unit* u)
@@ -1251,7 +1272,7 @@ namespace cmangos_module
             bool forme = false;
             for (int e = 0; e < 3; ++e)
                 forme |= sp->Effect[e] == SPELL_EFFECT_APPLY_AURA && sp->EffectApplyAuraName[e] == SPELL_AURA_MOD_SHAPESHIFT;
-            if (forme && !bot->GetAurasByType(SPELL_AURA_MOD_SHAPESHIFT).size() && bot->CastSpell(bot, id, TRIGGERED_NONE) == SPELL_CAST_OK)
+            if (forme && !bot->GetAurasByType(SPELL_AURA_MOD_SHAPESHIFT).size() && Lancer(bot, bot, id, a))
                 return;
         }
         for (int passe = 0; passe < 3; ++passe)
@@ -1270,7 +1291,7 @@ namespace cmangos_module
                 }
                 if (familier)
                 {
-                    if (passe == 1 && !bot->GetPet() && bot->CastSpell(bot, id, TRIGGERED_NONE) == SPELL_CAST_OK)
+                    if (passe == 1 && !bot->GetPet() && Lancer(bot, bot, id, a))
                         return;
                     continue;
                 }
@@ -1286,7 +1307,7 @@ namespace cmangos_module
                         continue;
                     cible = v;
                 }
-                if (cible && bot->CastSpell(cible, id, TRIGGERED_NONE) == SPELL_CAST_OK)
+                if (cible && Lancer(bot, cible, id, a))
                     return;
             }
     }
@@ -1427,8 +1448,16 @@ namespace cmangos_module
                 continue;
             Maniement(bot, proto);
             uint16 dest;
-            if (bot->CanEquipNewItem(s, dest, entry, false) == EQUIP_ERR_OK)
+            InventoryResult er = bot->CanEquipNewItem(s, dest, entry, false);
+            if (er == EQUIP_ERR_OK)
                 bot->EquipNewItem(dest, entry, true);
+            else
+            {
+                static std::set<std::pair<uint32, uint32>> notes;
+                if (notes.insert({ bot->GetGUIDLow(), entry }).second)
+                    sLog.outString("Compagnons diag : %s (classe %u, niveau %u) ne peut pas équiper %u à l'emplacement %u : erreur %u",
+                                   bot->GetName(), bot->getClass(), bot->GetLevel(), entry, s, uint32(er));
+            }
         }
         // munitions : arc ou fusil, toujours de quoi tirer
         if (Item* tir = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED))

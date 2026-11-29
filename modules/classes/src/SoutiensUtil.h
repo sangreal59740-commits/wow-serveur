@@ -8,6 +8,7 @@
 #include "Entities/Player.h"
 #include "Entities/Totem.h"
 #include "Entities/Unit.h"
+#include "Globals/ObjectMgr.h"
 #include "Groups/Group.h"
 #include "Maps/Map.h"
 #include "Server/WorldSession.h"
@@ -26,6 +27,22 @@ using namespace soutiens_data;
 namespace cmangos_module
 {
     static inline uint64 SRaw(Unit const* u) { return u->GetObjectGuid().GetRawValue(); }
+
+    // allié touché par une aura de p, retrouvé même si p n'est plus sur une carte (déconnexion : GetMap() planterait)
+    static inline Unit* SAllie(Player* p, uint64 g)
+    {
+        if (!p || g == SRaw(p))
+            return nullptr;
+        ObjectGuid og(g);
+        if (p->IsInWorld())
+            return p->GetMap()->GetUnit(og);
+        if (og.IsPlayer())
+        {
+            Player* u = sObjectMgr.GetPlayer(og);
+            return (u && u->IsInWorld()) ? u : nullptr;
+        }
+        return nullptr;
+    }
 
     static inline uint32 SRank(Player const* p, const uint32_t* arr, uint32 n)
     {

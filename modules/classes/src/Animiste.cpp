@@ -243,10 +243,9 @@ namespace cmangos_module
         auto it = anims.find(SRaw(p));
         if (it == anims.end())
             return;
-        if (p->GetMap())
-            for (int i = 0; i < 4; ++i)
-                for (uint64 g : it->second.touches[i])
-                    if (Unit* u = p->GetMap()->GetUnit(ObjectGuid(g)))
+        for (int i = 0; i < 4; ++i)
+            for (uint64 g : it->second.touches[i])
+                if (Unit* u = SAllie(p, g))
                         u->RemoveAurasByCasterSpell(AN_H_TOTEMS[i], p->GetObjectGuid());
         anims.erase(it);
     }
