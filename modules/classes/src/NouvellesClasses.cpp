@@ -327,6 +327,19 @@ namespace cmangos_module
         ObjectGuid pg = p->GetObjectGuid();
         uint8 cls = p->getClass();
 
+        // règle des soutiens (Lien, Passeur) : un sort de soutien posé sur un allié s'applique aussi au lanceur
+        if (victim != p && victim->GetTypeId() == TYPEID_PLAYER && !p->CanAttack(victim))
+        {
+            static const uint32 LIEN[] = { 40007, 40008, 40012, 40015, 40025, 40041 };   // Toile, Lien de force, Tissage, Cocon, Destin, Infusion
+            bool regle = false;
+            if (cls == C_TISSERAND)
+                regle = std::find(std::begin(LIEN), std::end(LIEN), id) != std::end(LIEN);
+            else if (cls == C_FOSSOYEUR)
+                regle = (EstFantome(id) && PeutFantomes(p)) || id == F_BOUCLIER[0] || id == F_GARDE[0] || id == F_PASSAGE[0];
+            if (regle)
+                p->CastSpell(p, id, TRIGGERED_OLD_TRIGGERED);
+        }
+
         if (cls == C_TISSERAND)
         {
             // Mana filé : un sort critique rend 10 % de son coût par rang (une fois par sort, même s'il touche plusieurs cibles)

@@ -260,7 +260,15 @@ namespace cmangos_module
         CharacterDatabase.Execute("CREATE TABLE IF NOT EXISTS `custom_bot_arbre` (`guid` INT UNSIGNED NOT NULL, `arbre` TINYINT UNSIGNED NOT NULL,"
                                   " PRIMARY KEY (`guid`)) ENGINE=InnoDB DEFAULT CHARSET=utf8");
         ChargerArbres();
-        gEviteMort = [](Player const* p) { return instance && instance->NouvEviteMort(p); };
+        gEviteMort = [](Player const* p)
+        {
+            if (!instance)
+                return false;
+            if (instance->NouvEviteMort(p))
+                return true;
+            std::lock_guard<std::recursive_mutex> guard(instance->lock);
+            return instance->SoutEviteMort(p);
+        };
 #ifdef ENABLE_PLAYERBOTS
         gRoleCustom = [](Player const* cp) -> int { return RoleBot(const_cast<Player*>(cp)); };
 #endif   // Fil du destin, Refus du trépas
@@ -1197,6 +1205,12 @@ namespace cmangos_module
             return;
         Player* player = static_cast<Player*>(caster);
         uint8 cls = player->getClass();
+        if (s_depth == 0)
+        {
+            std::lock_guard<std::recursive_mutex> guard(lock);
+            DepthGuard depth;
+            SoutCast(player, spell->m_spellInfo->Id, victim, spell);      // spés soutien (Soutiens.cpp)
+        }
         if (cls >= 12)                                       // nouvelles classes : Tisserand de vie, Fossoyeur, Martyr
         {
             if (s_depth == 0)
@@ -1246,6 +1260,10 @@ namespace cmangos_module
         Player* player = static_cast<Player*>(caster);
         SpellEntry const* info = spell->m_spellInfo;
         uint32 id = info->Id;
+        {
+            std::lock_guard<std::recursive_mutex> guard(lock);
+            SoutHit(player, id, victim, spell);              // spés soutien (Soutiens.cpp)
+        }
         if (player->getClass() >= 12)
         {
             std::lock_guard<std::recursive_mutex> guard(lock);
@@ -1524,6 +1542,7 @@ namespace cmangos_module
             std::lock_guard<std::recursive_mutex> guard(lock);
             DepthGuard depth;
             NouvDamage(unit, victim, health, damage);
+            SoutDamage(unit, victim, health, damage);
         }
         // Prêtre Corrompu : les dégâts des rats soignent les alliés blessés à 20 m du Prêtre
         if (unit && victim && damage && s_depth == 0 && unit->GetTypeId() == TYPEID_UNIT && unit->GetEntry() == Q4_RAT[0])
@@ -1674,6 +1693,7 @@ namespace cmangos_module
         botTalentTick.erase(player->GetObjectGuid().GetRawValue());
         actionLists.erase(player->GetObjectGuid().GetRawValue());
         NouvLogOut(player);
+        SoutLogOut(player);
     }
 
     // ------------------------------------------------------------------ IA des bots
@@ -1735,6 +1755,7 @@ namespace cmangos_module
         uint8 cls = player->getClass();
         if (cls >= 12)
             NouvUpkeep(player);
+        SoutUpkeep(player);
         // invocations (armée, bêtes, fantômes, rats...) en mode défensif : elles n'attaquent que si le joueur attaque ou est attaqué
         player->CallForAllControlledUnits([](Unit* u)
         {
@@ -2244,17 +2265,19 @@ namespace cmangos_module
 
     // ------------------------------------------------------------------ bots du Tisserand, du Fossoyeur et du Martyr
     // IA simple : cible, attaque de base, invocations, puis un sort de la classe par seconde (soins, buffs, attaques)
-    void ClassesModule::NouvIA(Player* bot)
+    void ClassesModule::NouvIA(Player* bot, uint32 lo, uint32 hi, bool castOnly)
     {
         int role = RoleBot(bot);
         Unit* v = CibleCombat(bot);
         bool distance = role == 1 || role == 3;
-        // sorts actifs de la classe connus du bot (sorts 40000-42999, sorts de talents 44000-44999)
+        // sorts actifs connus du bot : par défaut 40000-42999 et talents 44000-44999 (nouvelles classes), sinon [lo, hi)
+        bool defaut = lo == 40000 && hi == 43000;
         std::vector<SpellEntry const*> sorts;
         for (auto const& kv : bot->GetSpellMap())
         {
             uint32 id = kv.first;
-            if (kv.second.state == PLAYERSPELL_REMOVED || kv.second.disabled || !((id >= 40000 && id < 43000) || (id >= 44000 && id < 45000)))
+            bool dans = (id >= lo && id < hi) || (defaut && id >= 44000 && id < 45000);
+            if (kv.second.state == PLAYERSPELL_REMOVED || kv.second.disabled || !dans)
                 continue;
             SpellEntry const* sp = sSpellTemplate.LookupEntry<SpellEntry>(id);
             if (sp && !IsPassiveSpell(sp) && bot->IsSpellReady(*sp))
@@ -2278,19 +2301,22 @@ namespace cmangos_module
                     return;
             return;
         }
-        if (bot->GetSelectionGuid() != v->GetObjectGuid())
-            bot->SetSelectionGuid(v->GetObjectGuid());
-        if (bot->GetVictim() != v)
-            bot->Attack(v, !distance);
-        if (!distance && !bot->CanReachWithMeleeAttack(v))
-            bot->GetMotionMaster()->MoveChase(v);
-        else if (distance && (bot->GetDistance(v) > 30.0f || !bot->IsWithinLOSInMap(v)))
-            bot->GetMotionMaster()->MoveChase(v, 20.0f);
-        bot->CallForAllControlledUnits([v](Unit* u)
+        if (!castOnly)
         {
-            if (u && u->IsAlive() && u->GetVictim() != v && u->AI())
-                u->AI()->AttackStart(v);
-        }, CONTROLLED_PET | CONTROLLED_GUARDIANS);
+            if (bot->GetSelectionGuid() != v->GetObjectGuid())
+                bot->SetSelectionGuid(v->GetObjectGuid());
+            if (bot->GetVictim() != v)
+                bot->Attack(v, !distance);
+            if (!distance && !bot->CanReachWithMeleeAttack(v))
+                bot->GetMotionMaster()->MoveChase(v);
+            else if (distance && (bot->GetDistance(v) > 30.0f || !bot->IsWithinLOSInMap(v)))
+                bot->GetMotionMaster()->MoveChase(v, 20.0f);
+            bot->CallForAllControlledUnits([v](Unit* u)
+            {
+                if (u && u->IsAlive() && u->GetVictim() != v && u->AI())
+                    u->AI()->AttackStart(v);
+            }, CONTROLLED_PET | CONTROLLED_GUARDIANS);
+        }
         if (bot->IsNonMeleeSpellCasted(false, false, true))
             return;
         Player* blesse = nullptr;
@@ -2333,6 +2359,20 @@ namespace cmangos_module
             if (!(gCpgEstCompagnon && gCpgEstCompagnon(bot)))   // les compagnons ont l'IA de secours du module compagnons
                 NouvIA(bot);
             return;
+        }
+        // spés soutien (sorts 47000-47599) : Seigneur de guerre, Pisteur, Maître des ruses, Oracle (arbre imposé), Animiste, Éclaireur
+        {
+            int tab = BotTab(bot);
+            static const int SOUTIEN_TAB[12] = { -1, 1, -1, 2, 2, 0, -1, -1, -1, -1, 3, 3 };
+            if (cls < 12 && tab >= 0 && tab == SOUTIEN_TAB[cls])
+            {
+                if (cls == C_SNIPER || cls == C_META)
+                {
+                    NouvIA(bot, 47000, 47600, false);
+                    return;
+                }
+                NouvIA(bot, 47000, 47600, true);
+            }
         }
         if (cls != C_NECRO && cls != C_SNIPER && cls != C_META)
         {
