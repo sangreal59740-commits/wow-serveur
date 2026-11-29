@@ -1049,6 +1049,8 @@ namespace cmangos_module
             Renvoyer(r.first, r.second, true);
     }
 
+    static bool ClasseSansIA(uint8 cls);
+
     // ------------------------------------------------------------------ entretien du compagnon
     void CompagnonsModule::Preparer(Player* bot, Player* maitre, CpgActif& a, bool complet)
     {
@@ -1120,6 +1122,32 @@ namespace cmangos_module
             Ultime(bot, maitre, a);
         if (bot->IsAlive())
             IASecours(bot, maitre, a);
+        // diagnostic : état du compagnon en combat, toutes les 15 s, dans le journal du serveur
+        if (bot->IsInCombat())
+        {
+            time_t now2 = time(nullptr);
+            if (now2 - a.diag >= 15)
+            {
+                a.diag = now2;
+                uint32 connus = 0, prevus = 0;
+                for (uint32 i = 0; i < d->nSorts; ++i)
+                    if (d->sorts[i].niveau <= bot->GetLevel())
+                    {
+                        ++prevus;
+                        if (bot->HasSpell(d->sorts[i].id))
+                            ++connus;
+                    }
+                Item* mh = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND);
+                Item* oh = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND);
+                Item* rg = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED);
+                Unit* vic = bot->GetVictim();
+                sLog.outString("Compagnons diag : %s (classe %u, onglet %u, rôle %u, IA %s) niveau %u, puissance %u/%u, armes %u/%u/%u, sorts %u/%u, cible %s, lancement %s",
+                               bot->GetName(), bot->getClass(), d->tab, d->role, (ClasseSansIA(d->cls) || d->tab == 3) ? "module" : "playerbot",
+                               bot->GetLevel(), bot->GetPower(bot->GetPowerType()), bot->GetMaxPower(bot->GetPowerType()),
+                               mh ? mh->GetEntry() : 0, oh ? oh->GetEntry() : 0, rg ? rg->GetEntry() : 0, connus, prevus,
+                               vic ? vic->GetName() : "-", bot->IsNonMeleeSpellCasted(false) ? "oui" : "non");
+            }
+        }
     }
 
     // ------------------------------------------------------------------ IA de secours (classes custom sans IA de bot)
