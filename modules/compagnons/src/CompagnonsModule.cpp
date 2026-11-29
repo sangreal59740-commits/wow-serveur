@@ -45,6 +45,7 @@ extern bool (*gCpgEstCompagnon)(Player const*);
 extern const char* (*gCpgNom)(uint32);
 extern bool (*gCpgAutorise)(uint32);
 extern Player* (*gCpgParNom)(Player const*, std::string const&);
+extern float (*gSortEchelle)(Unit const*, SpellEntry const*, uint8);
 extern std::function<int(Player const*)> gRoleCustom;     // overlay AiFactory.cpp (déjà rempli par le module classes)
 extern std::function<int(Player const*)> gTabCustom;
 
@@ -275,6 +276,32 @@ namespace cmangos_module
         gCpgNom = [](uint32 g) { return instance ? instance->NomAffiche(g) : nullptr; };
         gCpgAutorise = [](uint32 g) { return instance && instance->EstCompagnon(g); };
         gCpgParNom = [](Player const* emetteur, std::string const& nom) -> Player* { return instance ? instance->ParNomAffiche(emetteur, nom) : nullptr; };
+        // sort au-dessus du niveau du compagnon : dégâts, soins et absorptions ramenés à son niveau
+        gSortEchelle = [](Unit const* u, SpellEntry const* sp, uint8 e) -> float
+        {
+            if (!u || u->GetTypeId() != TYPEID_PLAYER || !sp->spellLevel || sp->spellLevel <= u->GetLevel() || e >= MAX_EFFECT_INDEX)
+                return 1.0f;
+            bool valeur = false;
+            switch (sp->Effect[e])
+            {
+                case SPELL_EFFECT_SCHOOL_DAMAGE: case SPELL_EFFECT_HEAL: case SPELL_EFFECT_HEALTH_LEECH: case SPELL_EFFECT_WEAPON_DAMAGE:
+                case SPELL_EFFECT_WEAPON_DAMAGE_NOSCHOOL: case SPELL_EFFECT_NORMALIZED_WEAPON_DMG: case SPELL_EFFECT_POWER_BURN:
+                    valeur = true; break;
+                case SPELL_EFFECT_APPLY_AURA: case SPELL_EFFECT_APPLY_AREA_AURA_PARTY:
+                    switch (sp->EffectApplyAuraName[e])
+                    {
+                        case SPELL_AURA_PERIODIC_DAMAGE: case SPELL_AURA_PERIODIC_HEAL: case SPELL_AURA_PERIODIC_LEECH:
+                        case SPELL_AURA_SCHOOL_ABSORB: case SPELL_AURA_DAMAGE_SHIELD:
+                            valeur = true; break;
+                        default: break;
+                    }
+                    break;
+                default: break;
+            }
+            if (!valeur || !instance || !instance->EstCompagnon(u->GetGUIDLow()))
+                return 1.0f;
+            return std::max(0.2f, float(u->GetLevel()) / float(sp->spellLevel));
+        };
         sLog.outString("Compagnons : %u compagnons, %u bots connus", COMPAGNONS_N, uint32(botCpg.size()));
     }
 
@@ -1101,6 +1128,19 @@ namespace cmangos_module
             bot->setFaction(maitre->GetUInt32Value(UNIT_FIELD_FACTIONTEMPLATE));
         Auras(bot, maitre, *p, a);
         Groupe(bot, maitre, a);
+        // nom affiché redonné au client du joueur : s'il a demandé le nom pendant que le bot était hors ligne
+        // (connexion, WDB vidé), il a reçu le vrai nom du personnage (« Thomasjcia ») depuis la base
+        if (complet && maitre->GetSession())
+        {
+            CharacterNameQueryResponse rep;
+            rep.guid = bot->GetObjectGuid();
+            rep.name = d->nom;
+            rep.realm = "";
+            rep.race = bot->getRace();
+            rep.gender = bot->getGender();
+            rep.classid = bot->getClass();
+            maitre->GetSession()->SendNameQueryResponse(rep);
+        }
         // chasseur : un familier, toujours (appelé s'il en a un, sinon un nouveau dompté pour lui)
         if (bot->getClass() == CLASS_HUNTER && bot->IsAlive() && !bot->GetPet() && !bot->IsInCombat() && !bot->IsMounted())
         {
@@ -1278,7 +1318,7 @@ namespace cmangos_module
             for (uint32 i = 0; i < d->nSorts && !sortDistance; ++i)
             {
                 SpellEntry const* sp = sSpellTemplate.LookupEntry<SpellEntry>(d->sorts[i].id);
-                if (!sp || d->sorts[i].niveau > L || !bot->HasSpell(sp->Id) || IsPassiveSpell(sp))
+                if (!sp || !bot->HasSpell(sp->Id) || IsPassiveSpell(sp))
                     continue;
                 bool ennemi = false;
                 for (int e = 0; e < 3; ++e)
@@ -1301,7 +1341,7 @@ namespace cmangos_module
             {
                 uint32 id = d->sorts[i].id;
                 SpellEntry const* sp = sSpellTemplate.LookupEntry<SpellEntry>(id);
-                if (!sp || d->sorts[i].niveau > L || !bot->HasSpell(id) || IsPassiveSpell(sp) || !bot->IsSpellReady(*sp))
+                if (!sp || !bot->HasSpell(id) || IsPassiveSpell(sp) || !bot->IsSpellReady(*sp))
                     continue;
                 bool familier = false, aura = false;
                 for (int e = 0; e < 3; ++e)
@@ -1372,7 +1412,7 @@ namespace cmangos_module
         {
             uint32 id = d->sorts[i].id;
             SpellEntry const* sp = sSpellTemplate.LookupEntry<SpellEntry>(id);
-            if (!sp || d->sorts[i].niveau > L || !bot->HasSpell(id) || bot->HasAura(id) || !bot->IsSpellReady(*sp))
+            if (!sp || !bot->HasSpell(id) || bot->HasAura(id) || !bot->IsSpellReady(*sp))
                 continue;
             bool forme = false;
             for (int e = 0; e < 3; ++e)
@@ -1385,7 +1425,7 @@ namespace cmangos_module
             {
                 uint32 id = d->sorts[i].id;
                 SpellEntry const* sp = sSpellTemplate.LookupEntry<SpellEntry>(id);
-                if (!sp || d->sorts[i].niveau > L || !bot->HasSpell(id) || IsPassiveSpell(sp) || !bot->IsSpellReady(*sp))
+                if (!sp || !bot->HasSpell(id) || IsPassiveSpell(sp) || !bot->IsSpellReady(*sp))
                     continue;
                 bool soin = false, aura = false, familier = false, invocation = false;
                 for (int e = 0; e < 3; ++e)
@@ -1441,6 +1481,20 @@ namespace cmangos_module
             ok.insert(d->sorts[i].id);
             if (d->sorts[i].niveau <= L && !bot->HasSpell(d->sorts[i].id))
                 bot->learnSpell(d->sorts[i].id, false);
+        }
+        // les 4 sorts principaux sont toujours disponibles, même avant leur niveau (valeurs ramenées à son niveau : gSortEchelle)
+        for (uint32 i = 0; i < d->nPremiers; ++i)
+        {
+            uint32 p = d->premiers[i];
+            if (!p || !sSpellTemplate.LookupEntry<SpellEntry>(p))
+                continue;
+            uint32 chaine = sSpellMgr.GetFirstSpellInChain(p);
+            bool atteint = false;
+            for (uint32 j = 0; j < d->nSorts && !atteint; ++j)
+                if (d->sorts[j].niveau <= L && sSpellMgr.GetFirstSpellInChain(d->sorts[j].id) == chaine)
+                    atteint = true;
+            if (!atteint && !bot->HasSpell(p))
+                bot->learnSpell(p, false);
         }
         // talents clés (avec, pour Vol'jin, les rangs gagnés par ses propres talents)
         std::vector<uint32> cles(d->cles, d->cles + d->nCles);

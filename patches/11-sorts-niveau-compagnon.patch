@@ -1,0 +1,22 @@
+--- a/src/game/Entities/Object.cpp
++++ b/src/game/Entities/Object.cpp
+@@ -45,6 +45,9 @@
+ #include "Spells/SpellMgr.h"
+ #include "MotionGenerators/PathFinder.h"
+ 
++// [serveur] multiplicateur des valeurs de sort (module compagnons), nullptr = aucun
++float (*gSortEchelle)(Unit const*, SpellEntry const*, uint8) = nullptr;
++
+ Object::Object(): m_updateFlag(0), m_itsNewObject(false), m_dbGuid(0), m_scriptRef(this, NoopObjectDeleter())
+ {
+     m_objectTypeId      = TYPEID_OBJECT;
+@@ -3030,6 +3033,9 @@
+             }
+         }
+     }
++    // [serveur] compagnons : un sort au-dessus de leur niveau garde ses dégâts et soins à leur niveau
++    if (unitCaster && gSortEchelle)
++        value *= gSortEchelle(unitCaster, spellProto, uint8(effect_index));
+     return value;
+ }
+ 
