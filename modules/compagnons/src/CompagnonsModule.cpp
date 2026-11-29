@@ -1160,10 +1160,10 @@ namespace cmangos_module
                 Item* oh = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND);
                 Item* rg = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED);
                 Unit* vic = bot->GetVictim();
-                sLog.outString("Compagnons diag : %s (classe %u, onglet %u, rôle %u, IA %s) niveau %u, puissance %u/%u, armes %u/%u/%u, sorts %u/%u, munitions %u x%u, familier %s, cible %s, lancement %s",
+                sLog.outString("Compagnons diag : %s (classe %u, onglet %u, rôle %u, IA %s) niveau %u, puissance %u/%u, armes %u/%u/%u, sorts %u/%u (lancés %u), munitions %u x%u, familier %s, cible %s, lancement %s",
                                bot->GetName(), bot->getClass(), d->tab, d->role, (ClasseSansIA(d->cls) || d->tab == 3) ? "module" : "playerbot",
                                bot->GetLevel(), bot->GetPower(bot->GetPowerType()), bot->GetMaxPower(bot->GetPowerType()),
-                               mh ? mh->GetEntry() : 0, oh ? oh->GetEntry() : 0, rg ? rg->GetEntry() : 0, connus, prevus,
+                               mh ? mh->GetEntry() : 0, oh ? oh->GetEntry() : 0, rg ? rg->GetEntry() : 0, connus, prevus, a.reussis,
                                bot->GetUInt32Value(PLAYER_AMMO_ID), bot->GetUInt32Value(PLAYER_AMMO_ID) ? bot->GetItemCount(bot->GetUInt32Value(PLAYER_AMMO_ID)) : 0,
                                bot->GetPet() ? bot->GetPet()->GetName() : "-", vic ? vic->GetName() : "-", bot->IsNonMeleeSpellCasted(false) ? "oui" : "non");
             }
@@ -1191,6 +1191,7 @@ namespace cmangos_module
         if (r == SPELL_CAST_OK)
         {
             a.echecs.erase(id);
+            ++a.reussis;
             return true;
         }
         auto it = a.echecs.find(id);
@@ -1254,6 +1255,25 @@ namespace cmangos_module
         bool distance = d->role == 1 || d->role == 3 || d->role == 4 || d->cls == 10;
         if (d->cls == 10 && !bot->HasSpell(75))              // Sniper : tir automatique
             bot->learnSpell(75, false);
+        // rôle à distance sans arme à distance ni sort offensif à distance à son niveau (Liadrin avant le niveau 20) : corps à corps
+        if (distance && !(bot->HasSpell(75) && bot->GetWeaponForAttack(RANGED_ATTACK, true, true)))
+        {
+            bool sortDistance = false;
+            for (uint32 i = 0; i < d->nSorts && !sortDistance; ++i)
+            {
+                SpellEntry const* sp = sSpellTemplate.LookupEntry<SpellEntry>(d->sorts[i].id);
+                if (!sp || d->sorts[i].niveau > L || !bot->HasSpell(sp->Id) || IsPassiveSpell(sp))
+                    continue;
+                bool ennemi = false;
+                for (int e = 0; e < 3; ++e)
+                    ennemi |= sp->EffectImplicitTargetA[e] == TARGET_UNIT_ENEMY && (sp->Effect[e] == SPELL_EFFECT_SCHOOL_DAMAGE ||
+                              (sp->Effect[e] == SPELL_EFFECT_APPLY_AURA && sp->EffectApplyAuraName[e] == SPELL_AURA_PERIODIC_DAMAGE));
+                if (ennemi && GetSpellMaxRange(sSpellRangeStore.LookupEntry(sp->rangeIndex)) > 15.0f)
+                    sortDistance = true;
+            }
+            if (!sortDistance)
+                distance = false;
+        }
 
         // hors combat : familier appelé, buffs entretenus
         if (!v)
@@ -1372,7 +1392,10 @@ namespace cmangos_module
                         return;
                     continue;
                 }
-                bool positif = IsPositiveSpell(sp, bot, bot);
+                bool versEnnemi = false;
+                for (int e = 0; e < 3; ++e)
+                    versEnnemi |= sp->Effect[e] && sp->EffectImplicitTargetA[e] == TARGET_UNIT_ENEMY;
+                bool positif = !versEnnemi && IsPositiveSpell(sp, bot, bot);
                 Unit* cible = nullptr;
                 if (passe == 0 && soin && blesse)
                     cible = blesse;
