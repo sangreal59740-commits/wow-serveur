@@ -18,7 +18,7 @@ Nom provisoire : **Genesis**. Alexis y joue avec des bots IA (et bientôt son ne
 - logement (maisons), reliques/artefacts, modes de jeu, donjons niveau 40/50, raids 10/20, mythique, métiers qui donnent de l'XP, routes plus rapides, 3 spés par perso ;
 - un portail web + launcher (dossier `portail/`) : **ne jamais afficher ni mentionner les bots sur le site ou le launcher** (ils comptent comme joueurs en ligne).
 
-Les docs de conception sont dans le Projet claude.ai « WOW » (voir §10).
+Les docs de conception sont dans le dossier `docs/` de ce dépôt (copie du Projet claude.ai « WOW », voir §10).
 
 ---
 
