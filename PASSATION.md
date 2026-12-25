@@ -176,14 +176,16 @@ Avant d'installer : vérifier que le PC n'a pas reçu une autre version entre-te
 
 ## 10. Docs et mémoire
 
-Projet claude.ai **« WOW »** (outil Projects) :
-- `claude/Specs_soutien_codage.md` : codage des 6 spés soutien (plages d'ID, arbres, règles).
-- `claude/Nouvelles_classes_et_soutiens.md` : classes 12 à 14, compagnons, soutiens (doc de conception).
-- `claude/Boutique_compagnons_et_langues.md` : boutique Gen, compagnons, langues.
-- `claude/Classes_custom_conception.md` : Nécromancien, Métamorphe, Sniper, 4e spés.
-- `claude/Addons_WoW_Forever.md` : addons maison.
-- `claude/Jeu_original.md`, `jeu-original/*`, `maison.py` : son autre projet de jeu (Olheim, Unreal Engine 5), sans lien direct avec le serveur.
-- `claude/Passation_serveur_WoW.md` : ce document.
+Tous les docs de conception sont copiés dans le dossier **`docs/`** de ce dépôt (copie du 25/12, même contenu que le projet claude.ai « WOW ») :
+- `docs/Classes_custom_conception.md` : Nécromancien, Métamorphe, Sniper (sorts, 9 arbres), règles de calcul, donjons (modes 40/50, mythique), raids, arme légendaire, 4e spés des classes vanilla, suivi du 01/11. À lire en premier pour les classes.
+- `docs/Nouvelles_classes_et_soutiens.md` : classes 12 à 14 (Tisserand, Fossoyeur, Martyr), rôle soutien et groupes de 6, les 6 spés soutien, classement du 24/11, les 32 compagnons (sorts, talents, ultimes, équipement, orbes), Nécropole, mise en jeu des compagnons.
+- `docs/Specs_soutien_codage.md` : codage des 6 spés soutien (plages d'ID, arbres, règles).
+- `docs/Boutique_compagnons_et_langues.md` : boutique Gen, compagnons, langues.
+- `docs/Addons_WoW_Forever.md` : addons maison pour le client WoW Forever (projet à part).
+
+Le projet claude.ai **« WOW »** (outil Projects) contient les mêmes docs sous `claude/...`, plus `claude/Passation_serveur_WoW.md` (ce document) et l'autre jeu d'Alexis (`claude/Jeu_original.md`, `jeu-original/*`, `maison.py` : Olheim sous Unreal Engine 5, sans lien avec le serveur). Si tu modifies un doc, garde les deux à jour.
+
+Pas dans le dépôt : les addons qui n'existent que sur le PC (C:\wow\Interface\AddOns : Chronique 1.12, Parchemin, Bouclier, Grimoire, Fiche, Destin, Comptoir, Codex, Sablier, PetitesBarres, ToutesBarres, Pisteur, !InterfaceFR, !LangueFR...). À récupérer par le pont quand le PC est connecté. Compagnons.lua et ShaguDPS-Invocations.lua sont dans le dépôt.
 
 Plages d'ID utilisées (pour ne rien écraser) :
 | Quoi | Plage |
